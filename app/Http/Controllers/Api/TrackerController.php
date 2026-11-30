@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Support\PrivateMedia;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
+
+class TrackerController extends Controller
+{
+    public function weights(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+
+        return response()->json(DB::table('weight_entries')->where('program_member_id', $member->id)
+            ->orderByDesc('measured_on')->orderByDesc('weight_entries.id')->simplePaginate(25, ['public_id as id', 'measured_on', 'weight_kg'])
+            ->through(function (object $entry): object {
+                $entry->weight_kg = (float) $entry->weight_kg;
+
+                return $entry;
+            }),
+            200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function storeWeight(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $data = $request->validate([
+            'measured_on' => ['required', 'date_format:Y-m-d'],
+            'weight_kg' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999.99'],
+        ]);
+        $id = (string) Str::uuid();
+        DB::table('weight_entries')->insert($data + [
+            'public_id' => $id,
+            'program_member_id' => $member->id,
+            'created_at' => now(),
+        ]);
+
+        return response()->json(['data' => ['id' => $id] + $data], 201, ['Cache-Control' => 'no-store']);
+    }
+
+    public function activities(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+
+        return response()->json(DB::table('activity_logs')->where('program_member_id', $member->id)
+            ->orderByDesc('activity_date')->orderByDesc('activity_logs.id')
+            ->simplePaginate(25, ['public_id as id', 'activity_type', 'activity_date', 'duration_minutes', 'notes']),
+            200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function storeActivity(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $data = $request->validate([
+            'activity_type' => ['required', 'in:walking,gym,cycling,other'],
+            'activity_date' => ['required', 'date_format:Y-m-d'],
+            'duration_minutes' => ['nullable', 'integer', 'between:1,65535'],
+            'notes' => ['nullable', 'string', 'max:65535'],
+        ]);
+        $id = (string) Str::uuid();
+        DB::table('activity_logs')->insert($data + [
+            'public_id' => $id,
+            'program_member_id' => $member->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['data' => ['id' => $id] + $data], 201, ['Cache-Control' => 'no-store']);
+    }
+
+    public function photos(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $photos = DB::table('progress_photos')->where('program_member_id', $member->id)
+            ->orderByDesc('captured_on')->orderByDesc('progress_photos.id')
+            ->simplePaginate(25, ['public_id as id', 'captured_on', 'angle'])
+            ->through(fn (object $photo) => (array) $photo + [
+                'download_url' => URL::temporarySignedRoute('member.progress-photos.download', now()->addMinutes(5), [
+                    'membership' => $member->public_id,
+                    'photo' => $photo->id,
+                ]),
+            ]);
+
+        return response()->json($photos, 200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function storePhoto(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $data = $request->validate([
+            'captured_on' => ['required', 'date_format:Y-m-d'],
+            'angle' => ['required', 'in:front,side'],
+            'photo' => ['required', ...PrivateMedia::validationRules('progress')],
+        ]);
+
+        $disk = Storage::disk('local');
+        $key = $disk->putFile('progress-photos', $data['photo']);
+        abort_if($key === false, 503, 'The photo could not be stored.');
+
+        $id = (string) Str::uuid();
+
+        try {
+            DB::table('progress_photos')->insert([
+                'public_id' => $id,
+                'program_member_id' => $member->id,
+                'private_file_key' => $key,
+                'captured_on' => $data['captured_on'],
+                'angle' => $data['angle'],
+                'uploaded_at' => now(),
+            ]);
+        } catch (Throwable $exception) {
+            $disk->delete($key);
+
+            throw $exception;
+        }
+
+        return response()->json(['data' => [
+            'id' => $id,
+            'captured_on' => $data['captured_on'],
+            'angle' => $data['angle'],
+        ]], 201, ['Cache-Control' => 'no-store']);
+    }
+
+    public function download(Request $request, string $membership, string $photo): StreamedResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $key = DB::table('progress_photos')->where('program_member_id', $member->id)->where('public_id', $photo)
+            ->value('private_file_key');
+        abort_if($key === null, 404);
+
+        return PrivateMedia::download($key);
+    }
+}

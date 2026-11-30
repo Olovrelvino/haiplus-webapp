@@ -1,0 +1,138 @@
+<?php
+
+use App\Http\Controllers\Api\InAppNotificationController;
+use App\Http\Controllers\Api\LeaderboardController;
+use App\Http\Controllers\Api\MemberConsentController;
+use App\Http\Controllers\Api\MemberProfileController;
+use App\Http\Controllers\Api\MemberProgramController;
+use App\Http\Controllers\Api\MissionSubmissionController;
+use App\Http\Controllers\Api\OperationalMissionController;
+use App\Http\Controllers\Api\ParticipationController;
+use App\Http\Controllers\Api\PointWalletController;
+use App\Http\Controllers\Api\ProgramMemberController;
+use App\Http\Controllers\Api\ReferralController;
+use App\Http\Controllers\Api\RewardClaimController;
+use App\Http\Controllers\Api\RewardController;
+use App\Http\Controllers\Api\SessionController;
+use App\Http\Controllers\Api\TrackerController;
+use App\Http\Controllers\Api\VoucherController;
+use App\Http\Middleware\RequireMemberConsent;
+use App\Http\Middleware\RequirePhaseTwo;
+use App\Support\PublicId;
+use Illuminate\Support\Facades\Route;
+
+$publicIds = array_fill_keys(['membership', 'programMember', 'program', 'photo', 'assignment', 'asset', 'mission', 'submission', 'reward', 'claim', 'voucher', 'referral', 'notification'], PublicId::PATTERN);
+
+Route::middleware('web')->where($publicIds)->group(function (): void {
+    Route::get('/csrf-cookie', [SessionController::class, 'csrfCookie'])->middleware('throttle:hai-csrf');
+    Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:hai-login');
+
+    Route::middleware(['auth:web', 'throttle:hai-api'])->group(function (): void {
+        Route::delete('/session', [SessionController::class, 'destroy']);
+        Route::get('/me', [SessionController::class, 'show'])->middleware('can:access-hai');
+
+        Route::prefix('member')->middleware('can:access-member')->group(function (): void {
+            Route::get('/profile', [MemberProfileController::class, 'show']);
+            Route::patch('/profile', [MemberProfileController::class, 'update']);
+            Route::get('/consents', [MemberConsentController::class, 'index']);
+            Route::post('/consents/{type}', [MemberConsentController::class, 'store'])
+                ->whereIn('type', ['program_terms', 'progress_data', 'leaderboard_display']);
+            Route::delete('/consents/leaderboard_display', [MemberConsentController::class, 'withdrawDisplay']);
+            Route::get('/programs', [MemberProgramController::class, 'index']);
+
+            Route::prefix('programs/{membership}')
+                ->middleware(RequireMemberConsent::class.':program_terms')->group(function (): void {
+                    Route::get('/home', [MemberProgramController::class, 'home']);
+                    Route::post('/checkins', [MemberProgramController::class, 'checkin']);
+                    Route::get('/agreements', [MemberProgramController::class, 'agreements']);
+                    Route::get('/wallet', [PointWalletController::class, 'memberShow']);
+                    Route::get('/leaderboard', [LeaderboardController::class, 'memberShow']);
+                    Route::get('/rewards', [RewardController::class, 'memberIndex'])->middleware(RequirePhaseTwo::class.':rewards');
+                    Route::middleware(RequirePhaseTwo::class.':redemptions')->group(function (): void {
+                        Route::get('/reward-claims', [RewardClaimController::class, 'memberIndex']);
+                        Route::get('/reward-claims/{claim}', [RewardClaimController::class, 'memberShow']);
+                        Route::post('/reward-claims', [RewardClaimController::class, 'store'])->middleware('throttle:hai-phase2-writes');
+                        Route::post('/reward-claims/{claim}/cancellation', [RewardClaimController::class, 'cancel'])->middleware('throttle:hai-phase2-writes');
+                    });
+                    Route::middleware(RequirePhaseTwo::class.':vouchers')->group(function (): void {
+                        Route::get('/vouchers', [VoucherController::class, 'memberIndex']);
+                        Route::get('/vouchers/{voucher}', [VoucherController::class, 'memberShow']);
+                    });
+                    Route::middleware(RequirePhaseTwo::class.':referrals')->group(function (): void {
+                        Route::post('/referral-code', [ReferralController::class, 'code'])->middleware('throttle:hai-phase2-writes');
+                        Route::get('/referrals', [ReferralController::class, 'memberIndex']);
+                        Route::get('/referrals/{referral}', [ReferralController::class, 'memberShow']);
+                        Route::post('/referrals', [ReferralController::class, 'store'])->middleware('throttle:hai-phase2-writes');
+                    });
+                    Route::middleware(RequirePhaseTwo::class.':notifications')->group(function (): void {
+                        Route::get('/notifications', [InAppNotificationController::class, 'index']);
+                        Route::patch('/notifications/{notification}', [InAppNotificationController::class, 'update'])->middleware('throttle:hai-phase2-writes');
+                        Route::get('/notification-preferences', [InAppNotificationController::class, 'preferences']);
+                        Route::patch('/notification-preferences', [InAppNotificationController::class, 'updatePreferences'])->middleware('throttle:hai-phase2-writes');
+                    });
+
+                    Route::middleware(RequireMemberConsent::class.':progress_data')->group(function (): void {
+                        Route::get('/weights', [TrackerController::class, 'weights']);
+                        Route::post('/weights', [TrackerController::class, 'storeWeight']);
+                        Route::get('/activities', [TrackerController::class, 'activities']);
+                        Route::post('/activities', [TrackerController::class, 'storeActivity']);
+                        Route::get('/photos', [TrackerController::class, 'photos']);
+                        Route::post('/photos', [TrackerController::class, 'storePhoto'])->middleware('throttle:hai-uploads');
+                        Route::get('/photos/{photo}/download', [TrackerController::class, 'download'])->middleware('signed')->name('member.progress-photos.download');
+                    });
+
+                    Route::get('/mission-assignments', [MissionSubmissionController::class, 'memberIndex']);
+                    Route::get('/mission-assignments/{assignment}', [MissionSubmissionController::class, 'memberShow']);
+                    Route::post('/mission-assignments/{assignment}/submissions', [MissionSubmissionController::class, 'store'])->middleware('throttle:hai-uploads');
+                    Route::get('/mission-assignments/{assignment}/assets/{asset}', [MissionSubmissionController::class, 'memberDownload'])->middleware('signed')->name('member.mission-assets.download');
+                });
+        });
+
+        Route::prefix('admin')->middleware('can:manage-program-members')->group(function (): void {
+            Route::middleware(RequirePhaseTwo::class.':referrals')->group(function (): void {
+                Route::get('/referrals', [ReferralController::class, 'index']);
+                Route::get('/referrals/{referral}', [ReferralController::class, 'show']);
+                Route::post('/referrals/{referral}/review', [ReferralController::class, 'review'])->middleware('throttle:hai-phase2-writes');
+            });
+            Route::middleware(RequirePhaseTwo::class.':vouchers')->group(function (): void {
+                Route::get('/vouchers', [VoucherController::class, 'index']);
+                Route::get('/vouchers/{voucher}', [VoucherController::class, 'show']);
+                Route::post('/vouchers/{voucher}/verification', [VoucherController::class, 'verify'])->middleware('throttle:hai-phase2-writes');
+            });
+            Route::middleware(RequirePhaseTwo::class.':redemptions')->group(function (): void {
+                Route::get('/reward-claims', [RewardClaimController::class, 'index']);
+                Route::get('/reward-claims/{claim}', [RewardClaimController::class, 'show']);
+                Route::post('/reward-claims/{claim}/transitions', [RewardClaimController::class, 'transition'])->middleware('throttle:hai-phase2-writes');
+            });
+            Route::middleware(RequirePhaseTwo::class.':rewards')->group(function (): void {
+                Route::get('/rewards', [RewardController::class, 'index']);
+                Route::post('/rewards', [RewardController::class, 'store'])->middleware('throttle:hai-phase2-writes');
+                Route::get('/rewards/{reward}', [RewardController::class, 'show']);
+                Route::put('/rewards/{reward}', [RewardController::class, 'update'])->middleware('throttle:hai-phase2-writes');
+                Route::delete('/rewards/{reward}', [RewardController::class, 'destroy'])->middleware('throttle:hai-phase2-writes');
+            });
+            Route::post('/member-accounts', [ProgramMemberController::class, 'storeAccount']);
+            Route::get('/programs', [ProgramMemberController::class, 'programs']);
+            Route::get('/program-members', [ProgramMemberController::class, 'index']);
+            Route::post('/program-members', [ProgramMemberController::class, 'store']);
+            Route::patch('/program-members/{programMember}/approval', [ProgramMemberController::class, 'approve']);
+            Route::patch('/program-members/{programMember}/activation', [ProgramMemberController::class, 'activate']);
+            Route::get('/program-members/{programMember}/wallet', [PointWalletController::class, 'adminShow']);
+            Route::get('/program-members/{programMember}/checkins', [ParticipationController::class, 'checkins']);
+            Route::post('/program-members/{programMember}/point-adjustments', [PointWalletController::class, 'adjust']);
+
+            Route::get('/programs/{program}/participation', [ParticipationController::class, 'index']);
+            Route::get('/programs/{program}/participation/export', [ParticipationController::class, 'export']);
+            Route::get('/programs/{program}/leaderboard', [LeaderboardController::class, 'adminShow']);
+
+            Route::get('/missions', [OperationalMissionController::class, 'index']);
+            Route::post('/missions', [OperationalMissionController::class, 'store']);
+            Route::put('/missions/{mission}', [OperationalMissionController::class, 'update']);
+            Route::post('/missions/{mission}/assignments', [OperationalMissionController::class, 'assign']);
+            Route::get('/mission-submissions', [MissionSubmissionController::class, 'adminIndex']);
+            Route::get('/mission-assignments/{assignment}', [MissionSubmissionController::class, 'adminShow']);
+            Route::post('/mission-assignments/{assignment}/submissions/{submission}/review', [MissionSubmissionController::class, 'review']);
+            Route::get('/mission-assignments/{assignment}/assets/{asset}', [MissionSubmissionController::class, 'adminDownload'])->middleware('signed')->name('admin.mission-assets.download');
+        });
+    });
+});

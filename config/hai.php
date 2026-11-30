@@ -1,0 +1,37 @@
+<?php
+
+return [
+    'checkins_enabled' => env('HAI_LOCAL_DAY_CHECKINS_ENABLED', false),
+    'point_adjustments_enabled' => env('HAI_OPERATIONAL_POINT_ADJUSTMENTS_ENABLED', false),
+    'operational_mission_points_enabled' => env('HAI_OPERATIONAL_MISSION_POINTS_ENABLED', false),
+    'mission_ranking_eligible' => env('HAI_MISSION_RANKING_ELIGIBLE'),
+    'leaderboard' => [
+        'week_start' => env('HAI_LEADERBOARD_WEEK_START'),
+        'tie_rule' => env('HAI_LEADERBOARD_TIE_RULE'),
+        'limit' => env('HAI_LEADERBOARD_LIMIT'),
+    ],
+    'policies' => [
+        'program_terms' => [
+            'version' => env('HAI_PROGRAM_TERMS_VERSION'),
+            'url' => env('HAI_PROGRAM_TERMS_URL'),
+        ],
+        'progress_data' => [
+            'version' => env('HAI_PROGRESS_POLICY_VERSION'),
+            'url' => env('HAI_PROGRESS_POLICY_URL'),
+        ],
+        'leaderboard_display' => [
+            'version' => env('HAI_LEADERBOARD_DISPLAY_VERSION'),
+            'url' => env('HAI_LEADERBOARD_DISPLAY_URL'),
+        ],
+    ],
+    'uploads' => [
+        'progress' => [
+            'max_kb' => env('HAI_PROGRESS_PHOTO_MAX_KB'),
+            'mime_types' => env('HAI_PROGRESS_PHOTO_MIME_TYPES', ''),
+        ],
+        'submission' => [
+            'max_kb' => env('HAI_SUBMISSION_SCREENSHOT_MAX_KB'),
+            'mime_types' => env('HAI_SUBMISSION_SCREENSHOT_MIME_TYPES', ''),
+        ],
+    ],
+];
