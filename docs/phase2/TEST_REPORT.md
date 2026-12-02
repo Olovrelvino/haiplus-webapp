@@ -34,15 +34,15 @@ Inventaris lengkap method/path dan payload ada di [API contract](API_CONTRACT.md
 
 | Domain / test file | Kasus akhir | Bukti utama |
 |---|---:|---|
-| `tests/Feature/Api/HaiRewardCatalogTest.php` | 3 | Gate PIC/domain, Guest/Member/Super Admin ditolak, CRUD/arsip/audit, scope program/owner, UUID, tipe boolean/tanggal, stock reserved, validasi dan rollback audit. |
+| `tests/Feature/Api/HaiRewardCatalogTest.php` | 3 | Gate PIC/domain, Guest/Member/role staf lama ditolak, CRUD/arsip/audit, scope program/owner, UUID, tipe boolean/tanggal, stock reserved, validasi dan rollback audit. |
 | `tests/Feature/Api/HaiRewardRedemptionTest.php` | 8 | Debit/reservasi/snapshot, retry/key conflict, saldo/stok/masa berlaku/kuota, cancel/reject/refund-linked sekali, gift fulfillment, audit rollback, expiry policy snapshot, late-cancel ditolak, suspended approval ditolak, auto-approval dan uppercase key ditolak. |
 | `tests/Feature/Api/HaiVoucherTest.php` | 4 | Issuance sekali, UUID+code/Admin, Available/Used/Expired, pemakaian ulang/key conflict, ownership, reversal issued dan larangan used reversal, atomic audit rollback, multi-voucher fulfillment. |
 | `tests/Feature/Api/HaiReferralTest.php` | 5 | Code unik/idempoten, notice, self/cross-referrer dedup, contact/role/active/Joined checks, bonus hanya Approved+Joined, cap nol, retry sekali, rollback, APP_KEY rotation, waktu joined asli dan eksklusi bonus pada endpoint leaderboard nyata. |
 | `tests/Feature/Api/HaiNotificationTest.php` | 9 | Deduplikasi, read/unread/filter/owner, opt-in, local day/check-in/deadline reminder, scheduler idempoten, refund expiry, flag off, notification failure rollback, event review misi Phase 1, legacy nested/scalar redaction, sender recheck, corrupt-claim batch continuation dan multi-voucher expiry. |
-| `tests/Feature/Api/HaiPhaseTwoSecurityTest.php` | 6 | Matriks 29 route untuk Guest/role salah/Super Admin, rate limit/Retry-After, malformed/internal/uppercase/non-v4 IDs, safe dummy seed dan penolakan persisted DB, payload private ditolak, CSRF browser. |
+| `tests/Feature/Api/HaiPhaseTwoSecurityTest.php` | 6 | Matriks 29 route untuk Guest/role salah/role staf lama, rate limit/Retry-After, malformed/internal/uppercase/non-v4 IDs, safe dummy seed dan penolakan persisted DB, payload private ditolak, CSRF browser. |
 | `tests/Feature/HaiPhaseTwoMigrationTest.php` | 1 | Legacy rows/PK/FK/saldo dipertahankan; backfill, future UUID v4 generator, NOT NULL dan UNIQUE pada rewards/claims/vouchers/referrals/notifications. |
 
-Security tests menggunakan Laravel HTTP client, bukan curl/Postman. Tidak ada endpoint yang belum diimplementasikan dalam inventaris Phase 2 ini. Kanal email/WA/push, registrasi publik, fitur Super Admin, frontend dan integrasi fulfillment berada di luar scope.
+Security tests menggunakan Laravel HTTP client, bukan curl/Postman. Tidak ada endpoint yang belum diimplementasikan dalam inventaris Phase 2 ini. Kanal email/WA/push, registrasi publik, administrasi sistem tambahan, frontend dan integrasi fulfillment berada di luar scope laporan historis ini. Implementasi terbaru mengikuti dua role dan kontrak di `docs/backend/`.
 
 ## Konkurensi MySQL nyata
 

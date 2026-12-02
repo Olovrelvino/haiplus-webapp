@@ -49,13 +49,14 @@ class LeaderboardController extends Controller
                     ->where('consent_type', 'leaderboard_display')->where('policy_version', $policy['version'])
                     ->whereNull('withdrawn_at');
             })
-            ->whereIn('points.event_type', ['daily_checkin', 'mission_approved'])
-            ->where('points.ranking_eligible', true)->where('points.points_delta', '>', 0)
+            ->whereIn('points.event_type', ['onboarding', 'daily_checkin', 'mission_approved', 'weekly_reflection',
+                'healthy_habit_challenge', 'instagram_story', 'instagram_reels_tiktok', 'content_insights', 'participation_reversal'])
+            ->where('points.ranking_eligible', true)
             ->whereBetween('points.ranking_date', [$start->toDateString(), $today->toDateString()])
             ->whereColumn('points.ranking_date', '>=', 'pm.start_date')
             ->whereColumn('points.ranking_date', '<=', 'pm.end_date')
-            ->select(['pm.id', 'u.display_name'])->selectRaw('SUM(points.points_delta) as score, MAX(points.created_at) as reached_at')
-            ->groupBy('pm.id', 'u.display_name')->orderByDesc('score')
+            ->select(['pm.id', 'u.display_name'])->selectRaw('SUM(points.points_delta) as score, MAX(CASE WHEN points.points_delta > 0 THEN points.created_at END) as reached_at')
+            ->groupBy('pm.id', 'u.display_name')->havingRaw('SUM(points.points_delta) > 0')->orderByDesc('score')
             ->when($settings['tie_rule'] === 'earliest_credit', fn ($query) => $query->orderBy('reached_at'))
             ->orderBy('pm.id')->limit($limit)->get();
         $lastRank = 0;

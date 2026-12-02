@@ -41,7 +41,7 @@ class HaiPhaseTwoSecurityTest extends HaiPhaseTwoTestCase
         foreach ($memberRoutes as [$method, $path]) {
             $this->json($method, $memberBase.$path)->assertForbidden();
         }
-        $this->actingAs(User::factory()->create(['role' => User::SUPER_ADMIN, 'status' => 'active']));
+        $this->actingAs(User::factory()->create(['role' => User::OPERATIONAL_ADMIN, 'status' => 'inactive']));
         foreach ($adminRoutes as [$method, $path]) {
             $this->json($method, '/api/admin'.$path)->assertForbidden();
         }
@@ -67,6 +67,10 @@ class HaiPhaseTwoSecurityTest extends HaiPhaseTwoTestCase
     public function test_demo_seeder_keeps_rewards_inactive_and_does_not_enable_flags(): void
     {
         config(['hai_phase2.pic_approved' => false]);
+        if (DB::getDriverName() === 'mysql') {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('Phase 2 demo data requires every SQL connection to use SQLite memory.');
+        }
         $this->seed(PhaseTwoDemoSeeder::class);
         $this->assertDatabaseCount('rewards', 3);
         $this->assertSame(0, DB::table('rewards')->where('is_active', true)->count());

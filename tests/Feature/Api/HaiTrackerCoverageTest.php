@@ -3,7 +3,6 @@
 namespace Tests\Feature\Api;
 
 use App\Models\ProgramMember;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 
@@ -128,8 +127,7 @@ class HaiTrackerCoverageTest extends HaiApiTestCase
         $this->actingAs($member->user)->postJson($this->tracker($peer, 'photos'), $data())->assertNotFound();
         $this->assertSame([], $disk->allFiles());
 
-        DB::unprepared("CREATE TEMP TRIGGER fail_progress_photo BEFORE INSERT ON progress_photos
-            BEGIN SELECT RAISE(ABORT, 'fixture insert failure'); END");
+        $this->rejectDatabaseInsert('fail_progress_photo', 'progress_photos');
         $this->postJson($route, $data())->assertInternalServerError();
         $this->assertDatabaseCount('progress_photos', 0);
         $this->assertSame([], $disk->allFiles());

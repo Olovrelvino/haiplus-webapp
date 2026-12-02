@@ -5,9 +5,80 @@ namespace Tests\Feature\Api;
 use App\Support\InAppNotification;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 class HaiNotificationTest extends HaiPhaseTwoTestCase
 {
+    public function test_preferences_only_accept_in_app_and_keep_legacy_fields_inert(): void
+    {
+        $member = $this->fundedMember();
+        $url = '/api/member/programs/'.$member->public_id.'/notification-preferences';
+        $preferences = ['checkin_reminders' => true, 'mission_reminders' => false];
+        $this->actingAs($member->user);
+        foreach (['sms', 'whatsapp', 'email', 'push', 'IN_APP', '', null] as $channel) {
+            $this->patchJson($url, $preferences + ['channel' => $channel, 'channel_consented' => true])
+                ->assertUnprocessable()->assertJsonValidationErrors('channel');
+        }
+        $this->assertDatabaseEmpty('notification_preferences');
+        $this->patchJson($url, $preferences + ['channel' => 'in_app', 'channel_consented' => true,
+            'reminder_hour' => 0, 'program_member_id' => 99, 'channel_consented_at' => now()->toIso8601String()])
+            ->assertOk()->assertExactJson(['data' => $preferences + [
+                'channel' => 'in_app', 'reminder_hour' => 0, 'channel_consented' => false,
+            ]]);
+        $this->patchJson($url, ['checkin_reminders' => false, 'mission_reminders' => true])->assertOk()
+            ->assertJsonPath('data.reminder_hour', 0)->assertJsonPath('data.channel', 'in_app');
+        foreach ([-1, 24] as $hour) {
+            $this->patchJson($url, $preferences + ['reminder_hour' => $hour])->assertUnprocessable()
+                ->assertJsonValidationErrors('reminder_hour');
+        }
+        $this->patchJson($url, ['channel' => 'in_app'])->assertUnprocessable()
+            ->assertJsonValidationErrors(['checkin_reminders', 'mission_reminders']);
+        $this->assertFalse(Schema::hasColumn('notification_preferences', 'channel'));
+        $this->assertFalse(Schema::hasColumn('notification_preferences', 'channel_consented_at'));
+        $this->assertDatabaseHas('notification_preferences', ['program_member_id' => $member->id,
+            'checkin_reminders' => false, 'mission_reminders' => true, 'reminder_hour' => 0]);
+        $other = $this->fundedMember();
+        $this->actingAs($other->user)->getJson($url)->assertNotFound();
+        $this->patchJson($url, $preferences)->assertNotFound();
+    }
+
+    public function test_status_notifications_need_no_phone_consent_or_external_delivery(): void
+    {
+        Http::fake();
+        $member = $this->fundedMember();
+        $member->user->forceFill(['phone' => null, 'phone_e164' => null, 'phone_verified_at' => null])->save();
+        foreach (['reward_claim_status', 'referral_status', 'mission_status'] as $event) {
+            InAppNotification::send($member->id, $event, $event, ['resource_id' => $member->public_id, 'status' => 'approved']);
+            InAppNotification::send($member->id, $event, $event, ['resource_id' => $member->public_id, 'status' => 'approved']);
+        }
+        $this->artisan('hai:maintenance')->assertSuccessful();
+        $this->assertSame(3, DB::table('notifications')->where('channel', 'in_app')->where('status', 'delivered')->count());
+        $this->assertDatabaseEmpty('outbound_messages');
+        $this->actingAs($member->user)->getJson('/api/member/programs/'.$member->public_id.'/notifications')
+            ->assertOk()->assertJsonPath('unread_count', 3)->assertJsonCount(3, 'notifications.data');
+        Http::assertNothingSent();
+    }
+
+    public function test_delivery_history_remains_owner_scoped_and_maintenance_never_dispatches_it(): void
+    {
+        Http::fake();
+        $member = $this->fundedMember();
+        $other = $this->fundedMember();
+        $message = $this->insert('outbound_messages', ['user_id' => $member->user_id, 'channel' => 'sms',
+            'event_type' => 'notification', 'event_key' => 'archived', 'status' => 'cancelled',
+            'scheduled_at' => now()->subDay(), 'expires_at' => now()->subHour()]);
+        $this->artisan('hai:maintenance')->assertSuccessful();
+        $this->assertDatabaseHas('outbound_messages', ['id' => $message->id, 'status' => 'cancelled', 'attempts' => 0,
+            'encrypted_payload' => null, 'sent_at' => null]);
+        $this->actingAs($member->user)->getJson('/api/member/message-deliveries?status=cancelled')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $message->public_id)
+            ->assertJsonMissingPath('data.0.user_id')->assertJsonMissingPath('data.0.encrypted_payload');
+        $this->actingAs($other->user)->getJson('/api/member/message-deliveries')->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->admin())->getJson('/api/admin/message-deliveries')->assertOk()->assertJsonCount(1, 'data');
+        Http::assertNothingSent();
+    }
+
     public function test_notification_deduplication_read_unread_filters_and_owner_scope(): void
     {
         $member = $this->fundedMember();
@@ -43,10 +114,11 @@ class HaiNotificationTest extends HaiPhaseTwoTestCase
         $url = '/api/member/programs/'.$member->public_id.'/notification-preferences';
         $this->actingAs($member->user)->getJson($url)->assertOk()->assertExactJson(['data' => [
             'checkin_reminders' => false, 'mission_reminders' => false,
+            'channel' => 'in_app', 'reminder_hour' => 18, 'channel_consented' => false,
         ]]);
         $this->artisan('hai:phase2-tick')->assertSuccessful();
         $this->assertDatabaseCount('notifications', 0);
-        $this->patchJson($url, ['checkin_reminders' => true, 'mission_reminders' => true, 'channel' => 'whatsapp'])
+        $this->patchJson($url, ['checkin_reminders' => true, 'mission_reminders' => true, 'channel' => 'in_app'])
             ->assertOk()->assertJsonPath('data.checkin_reminders', true);
         $mission = $this->insert('missions', ['program_id' => $member->program_id, 'title' => 'Fixture mission',
             'type' => 'reflection', 'brief' => 'Dummy', 'deadline_at' => now()->addHours(2), 'point_value' => 0,
@@ -57,6 +129,10 @@ class HaiNotificationTest extends HaiPhaseTwoTestCase
         $this->artisan('hai:phase2-tick')->assertSuccessful();
         $this->assertSame(1, DB::table('notifications')->where('event_type', 'checkin_reminder')->count());
         $this->assertSame(1, DB::table('notifications')->where('event_type', 'mission_reminder')->count());
+        $this->getJson('/api/member/programs/'.$member->public_id.'/notifications')->assertOk()
+            ->assertJsonPath('unread_count', 2)->assertJsonCount(2, 'notifications.data');
+        $this->assertSame(0, DB::table('notifications')->where('channel', '!=', 'in_app')->count());
+        $this->assertDatabaseEmpty('outbound_messages');
         $this->assertStringNotContainsString('email', DB::table('notifications')->pluck('payload_json')->implode(''));
         $this->travel(1)->days();
         DB::table('daily_checkins')->insert(['program_member_id' => $member->id, 'checkin_date' => '2026-11-28', 'checked_in_at' => now(), 'source' => 'member']);
@@ -91,7 +167,7 @@ class HaiNotificationTest extends HaiPhaseTwoTestCase
         $this->assertDatabaseCount('notifications', 0);
         $this->actingAs($member->user)->getJson('/api/member/programs/'.$member->public_id.'/notifications')->assertServiceUnavailable();
         config(['hai_phase2.notifications_enabled' => true]);
-        DB::unprepared("CREATE TEMP TRIGGER deny_notification BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_notification', 'notifications');
         $this->actingAs($this->admin())->postJson('/api/admin/reward-claims/'.$claim.'/transitions', ['action' => 'approve', 'reason' => 'Issue'])->assertInternalServerError();
         $this->assertDatabaseCount('issued_vouchers', 0);
         $this->assertDatabaseHas('reward_claims', ['public_id' => $claim, 'status' => 'pending_verification']);
@@ -115,7 +191,9 @@ class HaiNotificationTest extends HaiPhaseTwoTestCase
             ['decision' => 'revision', 'comment' => 'Private comment'])->assertNoContent();
         $notification = DB::table('notifications')->first();
         $this->assertSame('mission_status', $notification->event_type);
-        $this->assertSame(['resource_id' => $assignment->public_id, 'status' => 'revision'], json_decode($notification->payload_json, true));
+        $payload = json_decode($notification->payload_json, true);
+        ksort($payload);
+        $this->assertSame(['resource_id' => $assignment->public_id, 'status' => 'revision'], $payload);
     }
 
     public function test_legacy_payload_values_cannot_expose_nested_sensitive_data_or_break_listing(): void

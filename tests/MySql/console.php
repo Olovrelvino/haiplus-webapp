@@ -3,6 +3,7 @@
 require __DIR__.'/bootstrap.php';
 
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\QueryException;
 use Tests\MySql\Application;
 use Tests\MySql\Isolation;
 
@@ -29,5 +30,14 @@ try {
     throw new RuntimeException('Unknown disposable MySQL command.');
 } catch (Throwable $exception) {
     fwrite(STDERR, 'Disposable MySQL command failed: '.$exception::class.PHP_EOL);
+    if ($exception instanceof QueryException) {
+        fwrite(STDERR, 'SQLSTATE: '.($exception->errorInfo[0] ?? 'unknown').'; driver code: '.($exception->errorInfo[1] ?? 'unknown').PHP_EOL);
+        foreach ($exception->getTrace() as $frame) {
+            if (isset($frame['file'], $frame['line']) && str_contains(str_replace('\\', '/', $frame['file']), '/database/migrations/')) {
+                fwrite(STDERR, basename($frame['file']).':'.$frame['line'].PHP_EOL);
+                break;
+            }
+        }
+    }
     exit(1);
 }

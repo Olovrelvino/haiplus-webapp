@@ -1,10 +1,12 @@
 # REST API Phase 2 HAI+
 
+Perubahan 1 Desember 2026 mengikuti [kontrak backend terbaru](../backend/API_CONTRACT.md), termasuk aturan poin melalui API, pending-expiry refund, bukti fulfillment, referral resubmission, dan kanal notifikasi. Ketentuan terbaru mengungguli uraian versi awal di bawah.
+
 Status: implementasi provisional untuk review PIC, 30 November 2026. Sumber kebutuhan: PRD v1.1 §4.2, §7.7–7.8, §9.5–9.6, §10.3, §11.3, D15–D19. Dokumen ini melengkapi kontrak Phase 1 di `README.md`.
 
 ## Ketentuan bersama
 
-Seluruh endpoint memakai sesi `web`, CSRF bawaan Laravel, dan limiter `hai-api` 120 request/menit/akun. Mutasi Phase 2 juga memakai `hai-phase2-writes` 20 request/menit/akun. Role diperiksa sebelum flag: Member KOL hanya route Member, Admin Operational aktif hanya route Admin. Super Admin tidak mewarisi akses tersebut.
+Seluruh endpoint memakai sesi `web`, CSRF bawaan Laravel, dan limiter `hai-api` 120 request/menit/akun. Mutasi Phase 2 juga memakai `hai-phase2-writes` 20 request/menit/akun. Role diperiksa sebelum flag: Member KOL hanya route Member, Admin Operational aktif hanya route Admin. Role lain tidak didukung.
 
 Semua resource memakai UUID v4 lowercase. Path malformed/internal ID menghasilkan 404; identifier payload invalid menghasilkan 422. Data anggota di-scope melalui enrollment milik caller, consent `program_terms` versi aktif, serta ancestry resource. Request tambahan tidak ditulis di luar allowlist. Respons tidak memuat PK/FK numerik, hash kontak, idempotency key, policy snapshot internal, private file key, atau data tracker.
 
@@ -97,7 +99,7 @@ Bonus disnapshot saat submit; default 0. Cap poin referral lifetime per enrollme
 |---|---|---|
 | GET | `/api/member/programs/{membership}/notifications` | `read=all/read/unread`, `page`; response `notifications` paginator dan `unread_count`. |
 | PATCH | `/api/member/programs/{membership}/notifications/{notification}` | `read` boolean, response `data.id/read_at`. True berulang mempertahankan waktu baca pertama; false membuat unread. |
-| GET / PATCH | `/api/member/programs/{membership}/notification-preferences` | `checkin_reminders` dan `mission_reminders` boolean, keduanya wajib pada PATCH. Default false. |
+| GET / PATCH | `/api/member/programs/{membership}/notification-preferences` | `checkin_reminders` dan `mission_reminders` boolean, keduanya wajib pada PATCH. Default false. Opsional `reminder_hour` 0..23 dan `channel: in_app`; channel lain 422. Respons `channel_consented: false` dipertahankan untuk kompatibilitas; input boolean field itu diabaikan. |
 
 Notification: `id` UUID, `event_type`, `payload` dengan allowlist UUID/status/tanggal/tenggat, `read_at`, `sent_at`. Legacy payload non-object, nested/private values dan internal numeric references disaring. Hanya in_app delivered yang waktunya sudah tiba tersedia bagi owner.
 
@@ -105,6 +107,6 @@ Status misi approved/revision (termasuk alur Phase 1), claim issued/rejected/can
 
 `php artisan hai:phase2-tick` terdaftar setiap 15 menit dengan `withoutOverlapping(10)`. Command hanya aktif setelah global approval; expiry memakai flag redemption. Reminder juga perlu flag notification, `reminders_enabled`, consent terms, account/enrollment active dalam periode, dan preferensi opt-in. Default reminder check-in pukul 18 lokal program, satu event/hari jika belum check-in; mission reminder dalam 24 jam sebelum due_at untuk to_do/revision, satu event per assignment+deadline. Sender memeriksa ulang preferensi/check-in/status di bawah lock membership sebelum insert. Expiry menunggu semua voucher unused expired. Kesalahan rekonsiliasi satu claim dicatat secara tersanitasi, batch lain diteruskan, command mengembalikan failure.
 
-Scheduler sistem operasi/cron belum diaktifkan. Tidak ada email/WA/push, provider integration, atau inbox staff karena PRD §10.3 menunjuk penerima KOL. Kanal/frekuensi final serta notice/consent menunggu D19.
+Keputusan pengguna 1 Desember 2026 menetapkan `in_app` sebagai satu-satunya channel. Tidak ada email/SMS/WhatsApp/push, provider integration, consent channel eksternal atau inbox staff. Kontrak frontend dan arsip metadata delivery lama dipertahankan; lihat [kontrak backend terkini](../backend/API_CONTRACT.md). Scheduler sistem operasi/cron tetap perlu diaktifkan oleh Infrastructure.
 
 Lihat [provisional policies dan sumber resmi](PROVISIONAL_POLICIES.md), [ERD](ERD.md), dan [hasil pengujian](TEST_REPORT.md).

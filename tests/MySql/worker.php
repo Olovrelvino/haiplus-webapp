@@ -2,8 +2,16 @@
 
 require __DIR__.'/bootstrap.php';
 
+use App\Http\Controllers\Api\ActivationController;
+use App\Http\Controllers\Api\MemberProgramController;
+use App\Http\Controllers\Api\MissionSubmissionController;
+use App\Http\Controllers\Api\PointRuleController;
+use App\Http\Controllers\Api\PointWalletController;
 use App\Http\Controllers\Api\ProgramMemberController;
+use App\Http\Controllers\Api\TrackerController;
+use App\Models\ProgramMember;
 use App\Models\User;
+use App\Support\AccountActivation;
 use App\Support\InAppNotification;
 use App\Support\ReferralWorkflow;
 use App\Support\RewardRedemption;
@@ -38,6 +46,45 @@ try {
     }
 
     try {
+        if (in_array($job['operation'], ['checkin', 'missionReview', 'pointReversal', 'trackerWeight', 'pointRule'], true)) {
+            [$actorId, $resource, $payload] = $job['arguments'];
+            $request = Request::create('/api/isolated-service', 'POST', $payload);
+            $request->setUserResolver(fn () => User::query()->findOrFail($actorId));
+            config(['hai.checkins_enabled' => true]);
+            $response = match ($job['operation']) {
+                'checkin' => app(MemberProgramController::class)->checkin($request, $resource),
+                'missionReview' => app(MissionSubmissionController::class)->review($request, $resource, $payload['submission']),
+                'pointReversal' => app(PointWalletController::class)->reverse($request, $resource, $payload['transaction']),
+                'trackerWeight' => app(TrackerController::class)->storeWeight($request, $resource),
+                'pointRule' => app(PointRuleController::class)->store($request),
+            };
+            echo json_encode(['status' => $response->getStatusCode()], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
+        if ($job['operation'] === 'completeActivation') {
+            $request = Request::create('/api/activation/completion', 'POST', ['name' => 'Concurrent KOL',
+                'password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123',
+                'consents' => ['program_terms' => 'mysql-v1']]);
+            $request->setLaravelSession(app('session')->driver());
+            $request->session()->put('account_grant', $job['arguments'][0]);
+            $response = app(ActivationController::class)->complete($request);
+            echo json_encode(['status' => $response->getStatusCode()], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
+        if ($job['operation'] === 'inviteActivation') {
+            [$membership, $actor] = $job['arguments'];
+            AccountActivation::invite(ProgramMember::query()->findOrFail($membership), $actor, 'Concurrent invitation');
+            echo json_encode(['status' => 201], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
+        if ($job['operation'] === 'revokeActivation') {
+            [$membership, $actor] = $job['arguments'];
+            $request = Request::create('/api/isolated-service', 'DELETE', ['reason' => 'Concurrent revocation']);
+            $request->setUserResolver(fn () => User::query()->findOrFail($actor));
+            $response = app(ActivationController::class)->revoke($request, $membership);
+            echo json_encode(['status' => $response->getStatusCode()], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
         if ($job['operation'] === 'activate') {
             [$actorId, $membership, $reason] = $job['arguments'];
             $request = Request::create('/api/admin/program-members/'.$membership.'/activation', 'PATCH', ['reason' => $reason]);

@@ -5,10 +5,10 @@ namespace Tests\Feature\Api;
 use App\Models\Program;
 use App\Models\ProgramMember;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\RefreshIsolatedDatabase as RefreshDatabase;
 use Tests\TestCase;
 
 abstract class HaiApiTestCase extends TestCase
@@ -20,6 +20,8 @@ abstract class HaiApiTestCase extends TestCase
         parent::setUp();
 
         $this->travelTo(Carbon::parse('2026-11-27 18:00:00', 'UTC'));
+        DB::table('point_rules')->update(['effective_from' => now()->subYear()]);
+        DB::table('point_rules')->where('event_type', 'daily_checkin')->update(['is_active' => false]);
         foreach (['program_terms', 'progress_data', 'leaderboard_display'] as $type) {
             config(["hai.policies.{$type}" => ['version' => 'v1', 'url' => "https://example.test/{$type}"]]);
         }

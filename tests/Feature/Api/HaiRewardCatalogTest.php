@@ -19,7 +19,7 @@ class HaiRewardCatalogTest extends HaiApiTestCase
         $this->getJson('/api/admin/rewards')->assertOk();
         $member = $this->member();
         $this->actingAs($member->user)->postJson('/api/admin/rewards', [])->assertForbidden();
-        $this->actingAs(User::factory()->create(['role' => User::SUPER_ADMIN, 'status' => 'active']))
+        $this->actingAs(User::factory()->create(['role' => User::OPERATIONAL_ADMIN, 'status' => 'inactive']))
             ->getJson('/api/admin/rewards')->assertForbidden();
     }
 
@@ -72,7 +72,7 @@ class HaiRewardCatalogTest extends HaiApiTestCase
         DB::table('rewards')->where('public_id', $id)->update(['stock_reserved' => 1]);
         $this->putJson('/api/admin/rewards/'.$id, array_replace($payload, ['stock' => 0]))->assertConflict();
         $this->getJson('/api/admin/rewards/1')->assertNotFound();
-        DB::unprepared("CREATE TEMP TRIGGER deny_reward_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_reward_audit', 'audit_logs');
         $this->postJson('/api/admin/rewards', $payload)->assertInternalServerError()->assertExactJson(['message' => 'Internal Server Error.']);
         $this->assertDatabaseCount('rewards', 1);
     }

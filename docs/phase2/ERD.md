@@ -116,11 +116,14 @@ erDiagram
         bigint program_member_id FK,UK
         boolean checkin_reminders
         boolean mission_reminders
+        tinyint reminder_hour
     }
 ```
 
 `referral_events`, `referral_candidates`, `notification_preferences` dan audit merupakan child/internal record, tidak memiliki route resource ID sendiri. Preferences diakses sebagai singleton di bawah UUID enrollment. Point ledger tidak memiliki endpoint edit/delete. Redemption refund menambah row baru, UNIQUE reversal mencegah pengembalian debit yang sama dua kali. `referral_bonus` ditautkan ke invite melalui idempotency key dan audit internal, bukan FK baru pada ledger.
 
 Schema tetap memungkinkan claim mempunyai beberapa voucher untuk kompatibilitas data lama, walaupun issuance baru menghasilkan satu voucher. Preference default false. Event uniqueness notifikasi berlaku pada event baru; event legacy dengan key null tidak dihapus. Seluruh FK memakai RESTRICT agar histori tidak terhapus lewat cascade.
+
+Keputusan in-app saja memakai migration `2026_12_01_000015_use_in_app_notifications_only.php`: preferences menyimpan opt-in dan jam, tanpa kolom channel/consent eksternal. `notifications.channel` tetap ada untuk memfilter inbox `in_app` dan mempertahankan history lama. `outbound_messages` merupakan arsip inert untuk endpoint metadata existing, tanpa payload atau proses pengiriman; bukan bagian alur notifikasi aktif.
 
 Migration: `2026_11_30_000008_extend_reward_catalog.php` sampai `2026_11_30_000012_extend_in_app_notifications.php`. Lihat [policy migrasi dan rollback](PROVISIONAL_POLICIES.md) sebelum menerapkan di luar test disposable.

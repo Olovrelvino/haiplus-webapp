@@ -4,10 +4,10 @@ namespace Tests\Feature\Api;
 
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\RefreshIsolatedDatabase as RefreshDatabase;
 use Tests\TestCase;
 
 class HaiFoundationTest extends TestCase
@@ -142,7 +142,7 @@ class HaiFoundationTest extends TestCase
 
     public function test_login_is_throttled_after_five_attempts(): void
     {
-        $user = User::factory()->create(['role' => User::SUPER_ADMIN, 'status' => 'active']);
+        $user = User::factory()->create(['role' => User::OPERATIONAL_ADMIN, 'status' => 'active']);
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $this->postJson('/api/login', ['email' => $user->email, 'password' => 'invalid'])
@@ -163,14 +163,15 @@ class HaiFoundationTest extends TestCase
         $this->getJson('/api/admin/program-members')->assertUnauthorized();
         $this->patchJson($url, $payload)->assertUnauthorized();
 
-        foreach ([User::MEMBER, User::SUPER_ADMIN] as $role) {
-            $user = User::factory()->create(['role' => $role, 'status' => 'active']);
+        foreach ([User::MEMBER, User::OPERATIONAL_ADMIN] as $role) {
+            $user = User::factory()->create(['role' => $role, 'status' => $role === User::MEMBER ? 'active' : 'inactive']);
 
             if ($role === User::MEMBER) {
                 $this->enroll($user, 'approved');
             }
 
-            $this->actingAs($user)->getJson('/api/me')->assertOk();
+            $response = $this->actingAs($user)->getJson('/api/me');
+            $role === User::MEMBER ? $response->assertOk() : $response->assertForbidden();
             $this->getJson('/api/admin/program-members')->assertForbidden();
             $this->patchJson($url, $payload)->assertForbidden();
         }
@@ -199,7 +200,7 @@ class HaiFoundationTest extends TestCase
             ->assertNotFound();
         $this->assertDatabaseEmpty('audit_logs');
 
-        $this->patchJson($url, ['reason' => 'Verified', 'role' => User::SUPER_ADMIN])->assertNoContent();
+        $this->patchJson($url, ['reason' => 'Verified', 'role' => 'unrecognized'])->assertNoContent();
         $this->patchJson($url, ['reason' => 'Retry'])->assertConflict();
 
         $this->assertDatabaseHas('program_members', ['id' => $id, 'status' => 'approved', 'joined_at' => null]);
@@ -218,7 +219,7 @@ class HaiFoundationTest extends TestCase
     {
         $admin = User::factory()->create(['role' => User::OPERATIONAL_ADMIN, 'status' => 'active']);
         $id = $this->enroll(User::factory()->create());
-        DB::unprepared("CREATE TEMP TRIGGER reject_audit_insert BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'Audit write failed'); END");
+        $this->rejectDatabaseInsert('reject_audit_insert', 'audit_logs');
 
         $this->actingAs($admin)->patchJson('/api/admin/program-members/'.$this->publicMembershipId($id).'/approval', ['reason' => 'Verified'])
             ->assertServerError();

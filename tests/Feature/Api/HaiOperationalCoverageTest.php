@@ -11,13 +11,13 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
     public function test_account_intake_requires_login_and_rolls_back_when_the_audit_fails(): void
     {
         $route = '/api/admin/member-accounts';
-        $data = ['name' => 'New KOL', 'email' => 'Mixed.Case@example.test'];
+        $data = ['name' => 'New KOL', 'email' => 'Mixed.Case@example.test', 'phone' => '081234567890'];
         $this->postJson($route, $data)->assertUnauthorized();
         $this->actingAs($this->admin())->postJson($route, $data)->assertCreated();
         $this->postJson($route, $data)->assertConflict();
         $this->assertSame(1, DB::table('users')->where('email', 'mixed.case@example.test')->count());
         $this->denyAudit('member_account.created');
-        $this->postJson($route, ['name' => 'Rollback KOL', 'email' => 'rollback@example.test'])->assertInternalServerError();
+        $this->postJson($route, ['name' => 'Rollback KOL', 'email' => 'rollback@example.test', 'phone' => '081234567891'])->assertInternalServerError();
         $this->assertDatabaseMissing('users', ['email' => 'rollback@example.test']);
         $this->assertDatabaseCount('audit_logs', 1);
     }
@@ -54,10 +54,10 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
     {
         $route = '/api/admin/member-accounts';
         $legacy = User::factory()->create(['email' => 'Legacy.Case@example.test']);
-        $this->actingAs($this->admin())->postJson($route, ['name' => 'First', 'email' => ' Different.Case@Example.TEST '])
+        $this->actingAs($this->admin())->postJson($route, ['name' => 'First', 'email' => ' Different.Case@Example.TEST ', 'phone' => '081234567890'])
             ->assertCreated()->assertJsonPath('data.email', 'different.case@example.test');
-        $this->postJson($route, ['name' => 'Second', 'email' => 'DIFFERENT.case@example.test'])->assertConflict();
-        $this->postJson($route, ['name' => 'Legacy duplicate', 'email' => 'legacy.case@example.test'])->assertConflict();
+        $this->postJson($route, ['name' => 'Second', 'email' => 'DIFFERENT.case@example.test', 'phone' => '081234567891'])->assertConflict();
+        $this->postJson($route, ['name' => 'Legacy duplicate', 'email' => 'legacy.case@example.test', 'phone' => '081234567891'])->assertConflict();
         $this->postJson($route, ['name' => 'International address', 'email' => 'josé@example.test'])
             ->assertUnprocessable()->assertJsonValidationErrors('email');
 
@@ -266,7 +266,6 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
 
     private function denyAudit(string $action): void
     {
-        DB::unprepared("CREATE TEMP TRIGGER fail_operational_audit BEFORE INSERT ON audit_logs
-            WHEN NEW.action = '{$action}' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
+        $this->rejectDatabaseInsert('fail_operational_audit', 'audit_logs', "{$action}");
     }
 }

@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Program;
+use App\Models\ProgramMember;
+use App\Support\AuditLog;
 use App\Support\PublicId;
 use App\Support\ReferralWorkflow;
 use Illuminate\Database\Query\Builder;
@@ -12,6 +15,36 @@ use Illuminate\Support\Facades\DB;
 
 class ReferralController extends Controller
 {
+    public function candidate(string $referral): JsonResponse
+    {
+        $record = $this->query()->where('r.public_id', $referral)->first(['r.candidate_contact_hash', 'pm.program_id', 'r.contact_erased_at']);
+        abort_unless($record && $record->contact_erased_at === null, 404);
+        $matches = ProgramMember::query()->forKol()->where('program_id', $record->program_id)->with('user')->get()
+            ->filter(fn ($member) => hash_equals($record->candidate_contact_hash, ReferralWorkflow::contactHash($member->user->email)))->values();
+
+        return response()->json(['data' => $matches->count() === 1 ? [
+            'program_member_id' => $matches[0]->public_id, 'status' => $matches[0]->status,
+        ] : null]);
+    }
+
+    public function resubmit(Request $request, string $membership, string $referral): JsonResponse
+    {
+        $request->validate(['data_notice_acknowledged' => ['required', 'accepted']]);
+        $member = $request->user()->accessibleMembership($membership);
+        DB::transaction(function () use ($request, $member, $referral): void {
+            Program::query()->whereKey($member->program_id)->lockForUpdate()->firstOrFail();
+            $member = ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
+            abort_unless($member->status === 'active', 409);
+            $record = DB::table('referral_invites')->where('referrer_program_member_id', $member->id)->where('public_id', $referral)->lockForUpdate()->first();
+            abort_unless($record, 404);
+            abort_unless($record->status === 'rejected' && $record->resubmissions === 0 && $record->contact_erased_at === null, 409);
+            DB::table('referral_invites')->where('id', $record->id)->update(['status' => 'submitted', 'resubmissions' => 1, 'updated_at' => now()]);
+            AuditLog::record($request->user()->id, 'referral.resubmitted', 'referral_invite', $record->id, 'Candidate resubmission.', [], ['status' => 'submitted']);
+        }, 3);
+
+        return $this->detail($referral);
+    }
+
     private const FIELDS = ['r.public_id as id', 'pm.public_id as referrer_program_member_id',
         'r.status', 'r.bonus_points', 'r.candidate_joined_at', 'r.created_at', 'r.updated_at'];
 

@@ -61,7 +61,7 @@ class HaiVoucherTest extends HaiPhaseTwoTestCase
         $admin = $this->admin();
         $this->actingAs($admin)->postJson('/api/admin/reward-claims/'.$claim.'/transitions', ['action' => 'approve', 'reason' => 'Retry'])->assertOk();
         $this->assertDatabaseCount('issued_vouchers', 1);
-        DB::unprepared("CREATE TEMP TRIGGER deny_voucher_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_voucher_audit', 'audit_logs');
         $this->postJson('/api/admin/vouchers/'.$voucher->public_id.'/verification', [
             'code' => $voucher->code, 'idempotency_key' => 'one', 'reason' => 'Verify',
         ])->assertInternalServerError();

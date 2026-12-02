@@ -78,7 +78,7 @@ class InAppNotification
         return $result;
     }
 
-    private static function reminderEligible(ProgramMember $member, string $event, array $payload): bool
+    public static function reminderEligible(ProgramMember $member, string $event, array $payload): bool
     {
         if (config('hai_phase2.reminders_enabled') !== true || $member->status !== 'active') {
             return false;
@@ -92,7 +92,7 @@ class InAppNotification
         $preferences = DB::table('notification_preferences')->where('program_member_id', $member->id)->lockForUpdate()->first();
         if ($event === 'checkin_reminder') {
             return $preferences?->checkin_reminders && ($payload['date'] ?? '') === $date
-                && $local->hour === (int) config('hai_phase2.checkin_reminder_hour')
+                && $local->hour === (int) ($preferences->reminder_hour ?? config('hai_phase2.checkin_reminder_hour'))
                 && ! DB::table('daily_checkins')->where('program_member_id', $member->id)->where('checkin_date', $date)->exists();
         }
 

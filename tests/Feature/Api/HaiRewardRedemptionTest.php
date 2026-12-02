@@ -58,7 +58,7 @@ class HaiRewardRedemptionTest extends HaiPhaseTwoTestCase
         $this->postJson($url, ['action' => 'approve', 'reason' => 'Retry'])->assertOk();
         $this->assertDatabaseHas('rewards', ['id' => $reward->id, 'stock' => 1, 'stock_reserved' => 0]);
         $this->postJson($url, ['action' => 'reverse', 'reason' => 'Disabled'])->assertConflict();
-        $this->postJson($url, ['action' => 'fulfill', 'reason' => 'Handed over'])->assertOk()->assertJsonPath('data.status', 'fulfilled');
+        $this->postJson($url, ['action' => 'fulfill', 'reason' => 'Handed over', 'fulfillment_reference' => 'synthetic-receipt-1'])->assertOk()->assertJsonPath('data.status', 'fulfilled');
         config(['hai_phase2.allow_issued_reversal' => true]);
         $this->postJson($url, ['action' => 'reverse', 'reason' => 'Too late'])->assertConflict();
         $this->assertDatabaseCount('issued_vouchers', 0);
@@ -92,7 +92,7 @@ class HaiRewardRedemptionTest extends HaiPhaseTwoTestCase
     {
         $member = $this->fundedMember();
         $reward = $this->reward($member);
-        DB::unprepared("CREATE TEMP TRIGGER deny_claim_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_claim_audit', 'audit_logs');
         $this->actingAs($member->user)->postJson($this->claimUrl($member), ['reward_id' => $reward->public_id, 'idempotency_key' => 'one'])
             ->assertInternalServerError()->assertExactJson(['message' => 'Internal Server Error.']);
         $this->assertDatabaseCount('reward_claims', 0);
@@ -100,7 +100,7 @@ class HaiRewardRedemptionTest extends HaiPhaseTwoTestCase
         $this->assertDatabaseHas('rewards', ['id' => $reward->id, 'stock_reserved' => 0]);
         DB::unprepared('DROP TRIGGER deny_claim_audit');
         $claim = $this->submitClaim($member, $reward);
-        DB::unprepared("CREATE TEMP TRIGGER deny_refund_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_refund_audit', 'audit_logs');
         $this->postJson($this->claimUrl($member).'/'.$claim.'/cancellation', ['reason' => 'Cancel'])->assertInternalServerError();
         $this->assertDatabaseCount('point_transactions', 2);
         $this->assertDatabaseHas('reward_claims', ['public_id' => $claim, 'status' => 'pending_verification']);
@@ -121,6 +121,7 @@ class HaiRewardRedemptionTest extends HaiPhaseTwoTestCase
 
     public function test_late_cancellation_cannot_bypass_expiry_policy_and_suspended_claim_cannot_issue(): void
     {
+        config(['hai_phase2.refund_pending_expired' => false]);
         $member = $this->fundedMember();
         $claim = $this->submitClaim($member, $this->reward($member));
         $member->update(['status' => 'suspended']);

@@ -25,6 +25,7 @@ final class Application
 
         $app->useEnvironmentPath($settings['run']);
         $app->loadEnvironmentFrom('.env.disabled');
+        $app->useStoragePath($settings['run'].'/storage');
         $app->afterBootstrapping(LoadConfiguration::class, function ($app) use ($settings): void {
             if (! $app->environment('testing')) {
                 throw new RuntimeException('Disposable MySQL application must be testing.');
@@ -59,7 +60,7 @@ final class Application
             $config->set('view.compiled', $settings['run'].'/views');
             foreach (array_keys($config->get('filesystems.disks', [])) as $name) {
                 $config->set('filesystems.disks.'.$name, [
-                    'driver' => 'local', 'root' => $settings['run'].'/files/'.$name, 'throw' => true,
+                    'driver' => 'local', 'root' => $settings['run'].'/files/'.$name, 'throw' => true, 'serve' => false,
                 ]);
             }
         });

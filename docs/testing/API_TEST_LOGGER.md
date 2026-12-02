@@ -1,5 +1,16 @@
 # Audit testing dan API Test Logger HAI+
 
+## Pembaruan closed registration 1 Desember 2026
+
+Hasil historis di bawah bukan hasil sesi terbaru. Lihat [laporan terkini](../audit/API_TEST_REPORT.md). Scope `MySqlApi` sekarang menjalankan seluruh tests/Feature/Api melalui phpunit.mysql-api.xml dan bootstrap opt-in. TestCase tetap memaksa SQLite memory pada runner biasa; jalur MySQL wajib melewati sentinel/datadir/port/schema/server UUID dan mapping connection yang sudah diverifikasi. Data disposable direset per scenario karena DDL trigger MySQL melakukan implicit commit; assertion rollback memakai trigger driver yang sesuai. Storage::fake MySQL memakai storage path per instance, sehingga tidak berbagi file dengan SQLite.
+
+Jalankan full regression secara eksklusif terhadap directory logger: self-check membandingkan daftar file JSONL sebelum/sesudah child process. Menjalankan runner lain yang menulis directory sama saat self-check dapat menyebabkan failure jumlah file; assertion tersebut tidak dihapus. Setiap runner menyimpan JSONL sanitized sendiri. Header, token, link invitation, credential, internal IDs dan data pribadi tetap tidak ditulis. Service concurrency tidak dihitung sebagai HTTP coverage.
+
+Commands: `./scripts/api-test.ps1 -Scope MySqlApi`, `-Scope MySql`, `-Scope Api`, `-Scope Module -Module HaiClosedRegistrationTest`, dan mandatory `php artisan test` setelah isolation preflight. Tidak ada raw native PHPUnit transcript disimpan.
+
+
+Perbaikan F10 pada 1 Desember 2026 menambah `tests/bootstrap.php`, menonaktifkan printer Collision/Pao dalam proses test, dan membuat extension menggantikan output native PHPUnit. `php artisan test` serta kedua scope runner kini memakai redaksi yang sama. Assertion, exit code, fixture failure, dan guard database tetap dipertahankan. Hasil terbaru ada di [laporan implementasi backend](../backend/IMPLEMENTATION_REPORT.md).
+
 Tanggal: 30 November 2026. Scope: observability testing Phase 1–2, tanpa perubahan aplikasi produksi, business logic, kontrak API, migration, frontend, atau aktivasi fitur.
 
 ## Audit dan perubahan
@@ -95,4 +106,4 @@ Graphify diperbarui lokal dengan `graphify update . --no-cluster` lalu `graphify
 
 ## Batas dan blocker
 
-Tidak ada blocker untuk workflow lokal yang diuji. Parallel runner/ParaTest, multi-host, retensi otomatis, disk-full/forced kill dan seluruh native printer pihak ketiga belum diuji. Log disimpan lokal; tetapkan retensi/akses filesystem sebelum penggunaan tim. Tidak ada upload, frontend, Super Admin atau deploy. Persetujuan PIC Phase 2 tetap berlaku; pekerjaan testing ini tidak mengaktifkan feature flag produksi.
+Tidak ada blocker untuk workflow lokal yang diuji. Parallel runner/ParaTest, multi-host, retensi otomatis, disk-full/forced kill dan seluruh native printer pihak ketiga belum diuji. Log disimpan lokal; tetapkan retensi/akses filesystem sebelum penggunaan tim. Tidak ada upload, frontend atau deploy. Persetujuan PIC Phase 2 tetap berlaku; pekerjaan testing ini tidak mengaktifkan feature flag produksi.

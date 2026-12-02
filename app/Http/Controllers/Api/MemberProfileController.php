@@ -22,7 +22,7 @@ class MemberProfileController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'display_name' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'phone' => ['sometimes', 'prohibited'],
             'instagram_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
             'tiktok_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);

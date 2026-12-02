@@ -273,8 +273,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $mission = $this->mission($owner->program, attributes: ['point_value' => 10]);
         $assignment = $this->assignment($owner, $mission, 'submitted');
         $submission = $this->submission($assignment);
-        DB::unprepared("CREATE TEMP TRIGGER fail_mission_audit BEFORE INSERT ON audit_logs
-            WHEN NEW.action = 'mission_submission.approved' BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
+        $this->rejectDatabaseInsert('fail_mission_audit', 'audit_logs', 'mission_submission.approved');
 
         $route = "/api/admin/mission-assignments/{$assignment->public_id}/submissions/{$submission->public_id}/review";
         $this->actingAs($this->admin())->postJson($route, ['decision' => 'approved', 'comment' => 'Checked'])
@@ -351,7 +350,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $route = '/api/admin/missions';
         $payload = [
             'program_id' => $member->program->public_id, 'title' => 'Brief title', 'type' => 'story',
-            'brief' => 'Original brief', 'status' => 'draft', 'point_value' => 0,
+            'brief' => 'Original brief', 'status' => 'draft', 'point_value' => 50,
             'deadline_at' => '2026-12-03T19:00:00+07:00',
             'evidence' => ['mode' => 'link', 'late_submission_allowed' => false, 'late_revision_allowed' => true],
         ];
@@ -369,7 +368,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
             'title', 'type', 'brief', 'status', 'point_value', 'deadline_at', 'evidence.mode',
             'evidence.late_submission_allowed', 'evidence.late_revision_allowed',
         ]);
-        $this->postJson($route, array_replace($payload, ['point_value' => 5]))->assertForbidden();
+        $this->postJson($route, array_replace($payload, ['point_value' => 5]))->assertUnprocessable();
         $this->assertDatabaseCount('missions', 0);
         $created = $this->postJson($route, $payload)->assertCreated()
             ->assertJsonPath('data.status', 'draft')->assertJsonPath('data.deadline_at', '2026-12-03 12:00:00')
@@ -380,7 +379,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->actingAs($member->user)->putJson($target, $edited)->assertForbidden();
         $this->actingAs($admin)->putJson("$route/".Str::uuid(), $edited)->assertNotFound();
         $this->putJson($target, ['title' => 'x'])->assertUnprocessable()->assertJsonValidationErrors(['type', 'deadline_at']);
-        $this->putJson($target, array_replace($edited, ['point_value' => 5]))->assertForbidden();
+        $this->putJson($target, array_replace($edited, ['point_value' => 5]))->assertUnprocessable();
 
         $mission = DB::table('missions')->where('public_id', $created)->first();
         $assignment = $this->assignment($member, $mission);
@@ -391,7 +390,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.evidence.late_submission_allowed', false)
             ->assertJsonPath('data.evidence.late_revision_allowed', true);
         $this->assertDatabaseHas('missions', ['id' => $mission->id, 'program_id' => $member->program_id,
-            'brief' => 'New brief', 'status' => 'published', 'point_value' => 0]);
+            'brief' => 'New brief', 'status' => 'published', 'point_value' => 50]);
         $this->assertDatabaseHas('mission_assignments', ['id' => $assignment->id, 'mission_id' => $mission->id,
             'status' => 'to_do', 'due_at' => $assignment->due_at]);
     }
@@ -431,8 +430,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'mission_assignment.created',
             'entity_type' => 'mission_assignment', 'entity_id' => $assignment->id]);
 
-        DB::unprepared("CREATE TEMP TRIGGER fail_assignment_audit BEFORE INSERT ON audit_logs
-            WHEN NEW.action = 'mission_assignment.created' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
+        $this->rejectDatabaseInsert('fail_assignment_audit', 'audit_logs', 'mission_assignment.created');
         $ready = $this->member($member->program);
         $this->postJson($route, array_replace($payload, ['program_member_id' => $ready->public_id]))->assertInternalServerError();
         $this->assertDatabaseCount('mission_assignments', 1);

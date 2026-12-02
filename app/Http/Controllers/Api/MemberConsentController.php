@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AuditLog;
 use App\Support\MemberConsent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,6 +47,7 @@ class MemberConsentController extends Controller
                     'policy_version' => $data['version'],
                     'accepted_at' => now(),
                 ]);
+                AuditLog::record($user->id, 'consent.accepted', 'user', $user->id, 'Member consent.', [], ['type' => $type, 'version' => $data['version']]);
             }
         });
 
@@ -54,11 +56,17 @@ class MemberConsentController extends Controller
 
     public function withdrawDisplay(Request $request): Response
     {
-        DB::transaction(function () use ($request): void {
+        return $this->withdraw($request, 'leaderboard_display');
+    }
+
+    public function withdraw(Request $request, string $type): Response
+    {
+        DB::transaction(function () use ($request, $type): void {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             DB::table('user_consents')->where('user_id', $user->id)
-                ->where('consent_type', 'leaderboard_display')->whereNull('withdrawn_at')
+                ->where('consent_type', $type)->whereNull('withdrawn_at')
                 ->update(['withdrawn_at' => now()]);
+            AuditLog::record($user->id, 'consent.withdrawn', 'user', $user->id, 'Member withdrew consent.', [], ['type' => $type]);
         });
 
         return response()->noContent();

@@ -22,8 +22,6 @@ class User extends Authenticatable
 
     public const OPERATIONAL_ADMIN = 'operational_admin';
 
-    public const SUPER_ADMIN = 'super_admin';
-
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
@@ -71,7 +69,7 @@ class User extends Authenticatable
         }
 
         return match ($this->role) {
-            self::OPERATIONAL_ADMIN, self::SUPER_ADMIN => true,
+            self::OPERATIONAL_ADMIN => true,
             self::MEMBER => $this->programMemberships()->accessible()->exists(),
             default => false,
         };

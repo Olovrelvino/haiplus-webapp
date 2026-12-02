@@ -113,7 +113,7 @@ class MemberProgramController extends Controller
                 ->where('effective_from', '<=', $checkedAt)
                 ->where(fn ($query) => $query->whereNull('effective_until')->orWhere('effective_until', '>', $checkedAt))
                 ->limit(2)->get();
-            abort_if($rules->count() > 1, 503, 'The check-in point rules overlap.');
+            abort_unless($rules->count() === 1, 503, 'The check-in point policy is unavailable.');
 
             if ($rule = $rules->first()) {
                 $transaction = DB::table('point_transactions')->insertGetId([
@@ -125,6 +125,8 @@ class MemberProgramController extends Controller
                     'ranking_date' => $date,
                     'idempotency_key' => "daily-checkin:{$id}",
                     'created_at' => $checkedAt,
+                    'snapshot_json' => json_encode(['rule_public_id' => $rule->public_id, 'event' => 'daily_checkin',
+                        'points' => (int) $rule->points, 'ranking_eligible' => (bool) $rule->ranking_eligible], JSON_THROW_ON_ERROR),
                 ]);
                 AuditLog::record(null, 'point_transaction.credited', 'point_transaction', $transaction,
                     'Daily check-in point rule.', [], ['checkin_id' => $id, 'points_delta' => $rule->points]);

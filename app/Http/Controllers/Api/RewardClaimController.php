@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 class RewardClaimController extends Controller
 {
     private const FIELDS = ['c.public_id as id', 'r.public_id as reward_id', 'pm.public_id as program_member_id',
-        'c.points_spent', 'c.status', 'c.claimed_at', 'c.expires_at', 'c.verified_at'];
+        'c.points_spent', 'c.status', 'c.claimed_at', 'c.expires_at', 'c.verified_at', 'c.fulfilled_at'];
 
     public function store(Request $request, string $membership): JsonResponse
     {
@@ -44,12 +44,12 @@ class RewardClaimController extends Controller
 
     public function index(): JsonResponse
     {
-        return response()->json($this->query()->orderByDesc('c.id')->simplePaginate(25, self::FIELDS));
+        return response()->json($this->query()->orderByDesc('c.id')->simplePaginate(25, [...self::FIELDS, 'c.fulfillment_reference']));
     }
 
     public function show(string $claim): JsonResponse
     {
-        return $this->response($claim);
+        return $this->response($claim, operational: true);
     }
 
     public function cancel(Request $request, string $membership, string $claim): JsonResponse
@@ -66,15 +66,17 @@ class RewardClaimController extends Controller
         $data = $request->validate([
             'action' => ['required', 'in:approve,reject,cancel,reverse,fulfill,expire'],
             'reason' => ['required', 'string', 'max:1000'],
+            'fulfillment_reference' => ['required_if:action,fulfill', 'string', 'max:255'],
         ]);
-        RewardRedemption::transition($request->user()->id, $claim, $data['action'], $data['reason']);
+        RewardRedemption::transition($request->user()->id, $claim, $data['action'], $data['reason'], false, $data['fulfillment_reference'] ?? null);
 
-        return $this->response($claim);
+        return $this->response($claim, operational: true);
     }
 
-    private function response(string $claim, int $status = 200): JsonResponse
+    private function response(string $claim, int $status = 200, bool $operational = false): JsonResponse
     {
-        return response()->json(['data' => $this->query()->where('c.public_id', $claim)->firstOrFail(self::FIELDS)], $status);
+        return response()->json(['data' => $this->query()->where('c.public_id', $claim)->firstOrFail(
+            $operational ? [...self::FIELDS, 'c.fulfillment_reference'] : self::FIELDS)], $status);
     }
 
     private function query(): Builder

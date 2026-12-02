@@ -9,6 +9,8 @@
 
 ## Fondasi API HAI+
 
+Implementasi backend diperbarui pada 1 Desember 2026. Acuan untuk slicing FE adalah [kontrak backend terbaru](docs/backend/API_CONTRACT.md), [keputusan sementara](docs/backend/PROVISIONAL_DECISIONS.md), dan [laporan implementasi dan tes](docs/backend/IMPLEMENTATION_REPORT.md). Hanya role `member` dan `operational_admin` yang didukung. Bagian fondasi di bawah memuat sebagian kontrak awal; jika berbeda, gunakan kontrak terbaru.
+
 Backend Phase 2 D15–D19 tersedia sebagai implementasi provisional dengan seluruh flag default mati. Lihat [kontrak API](docs/phase2/API_CONTRACT.md), [ERD](docs/phase2/ERD.md), [keputusan PIC dan sumber resmi](docs/phase2/PROVISIONAL_POLICIES.md), serta [hasil pengujian](docs/phase2/TEST_REPORT.md). Belum diaktifkan untuk data riil.
 
 Fondasi ini mengikuti tahap *Core Foundation* dalam PRD HAI+ v1.1 §13 dan alur autentikasi serta KOL Management dalam Sitemap & User Flow rev 1.3. Laravel melayani API JSON dan frontend melalui origin yang sama. API menggunakan session cookie dan proteksi CSRF bawaan Laravel.
@@ -45,11 +47,11 @@ Logger testing standar dan runner PowerShell tersedia di [panduan API Test Logge
 
 Semua path berikut diawali `/api`. Route Member menggunakan akun KOL aktif dan memeriksa kepemilikan keikutsertaan. Route Admin menggunakan izin Admin Operational.
 
-Admin Operational dapat mencatat calon KOL lewat `POST /admin/member-accounts` dengan `name` dan `email`. Akun baru berstatus `inactive` dan dapat diberi keikutsertaan.
+Admin Operational mencatat calon KOL lewat `POST /admin/member-accounts` dengan `name`, `email`, dan `phone`. Akun baru inactive. Approval enrollment diikuti undangan, OTP, profil, consent, dan agreement sebelum akun aktif.
 
 | Modul | Member KOL | Admin Operational |
 | --- | --- | --- |
-| Profil | `GET/PATCH /member/profile` untuk `name`, `display_name`, `phone`, `instagram_handle`, `tiktok_handle`. | — |
+| Profil | `GET/PATCH /member/profile` untuk `name`, `display_name`, `instagram_handle`, `tiktok_handle`. HP diganti melalui `/member/phone-change` dan OTP. | — |
 | Consent | `GET /member/consents`, `POST /member/consents/{type}` dengan `version` dan `accepted`. `DELETE /member/consents/leaderboard_display` menghentikan publikasi nama. | — |
 | Program | `GET /member/programs`. `GET /member/programs/{membership}/home` memuat hari, streak, tanggal check-in, pengingat misi dan saldo. `/agreements` memuat metadata. | `GET /admin/programs`, `POST /admin/program-members` dengan `user_id`, `program_id`, `start_date`, `end_date`. `PATCH /admin/program-members/{id}/approval` dan `/activation` menerima `reason`. Aktivasi keikutsertaan mensyaratkan akun yang sudah aktif. |
 | Tracker | Di bawah `/member/programs/{membership}`, `POST /checkins` dan `GET/POST` pada `/weights`, `/activities`, `/photos`. Foto dikirim multipart dengan `photo`, `captured_on`, `angle`. | `GET /admin/program-members/{id}/checkins`, `GET /admin/programs/{program}/participation` dan `/participation/export`. |
@@ -67,7 +69,9 @@ Penjadwalan misi menerima `deadline_at` dan `due_at` sebagai ISO 8601 dengan off
 | D06–D08, misi dan poin | Masukkan kebijakan bukti pada setiap misi. `HAI_OPERATIONAL_MISSION_POINTS_ENABLED` mengaktifkan delegasi pengaturan bobot misi. Isi `HAI_MISSION_RANKING_ELIGIBLE` dengan `true` atau `false`. Koreksi manual memakai `HAI_OPERATIONAL_POINT_ADJUSTMENTS_ENABLED`. |
 | D11–D13, ranking | Implementasi mendukung minggu kalender mulai `monday` atau `sunday`, dan bulan kalender. Isi pilihan pemecah seri (`shared_rank` atau `earliest_credit`), batas jumlah, serta versi dan URL persetujuan publikasi nama. Ranking menggunakan nama tampilan dengan persetujuan aktif dan tanggal kredit lokal dalam periode keikutsertaan. |
 
-Lihat `.env.example` untuk nama variabel. Route yang memerlukan kebijakan mengembalikan `503` saat konfigurasinya belum tersedia. Pengiriman undangan, aktivasi akun, dan reset password menunggu D02. Akses file agreement, koreksi dan hapus tracker, retensi, dan permintaan penghapusan menunggu D03–D05. Aturan poin final, SLA review, dan format ranking resmi mengikuti keputusan Bab 14. Katalog reward, voucher, dan referral dijadwalkan untuk Phase 2.
+Lihat `.env.example` untuk nama variabel. Route yang memerlukan kebijakan mengembalikan `503` saat konfigurasinya belum tersedia. Backend invitation manual, agreement, koreksi/hapus tracker, permintaan data, katalog, redemption, voucher, referral dan notification sudah memiliki API dan pengujian. OTP/recovery/phone-change setelah onboarding nonaktif. Isi kebijakan legal tetap harus disediakan. Nominal poin mengikuti keputusan pengguna terbaru dan dikelola melalui point-rules API; flag delegasi misi lama hanya berlaku untuk jalur legacy.
+
+Notifikasi dan reminder hanya memakai `in_app`. Inbox/read/unread serta preferensi opt-in dan jam tetap tersedia. Jalankan scheduler Laravel untuk `hai:phase2-tick` setiap 15 menit; reminder check-in dan mission disimpan langsung ke inbox tanpa provider atau queue worker. Migrasi 000015 membersihkan payload dan membatalkan antrean eksternal, menghapus preferensi channel/consent eksternal, serta mempertahankan inbox dan arsip metadata delivery. Lihat [kontrak](docs/backend/API_CONTRACT.md) dan [laporan perubahan](docs/backend/IN_APP_ONLY_REPORT.md).
 
 ## Database lokal dan diagram relasi
 
@@ -75,7 +79,7 @@ Pada Laragon, pilih database `hai_plus` di phpMyAdmin dan buka tab **Designer**.
 
 Migration mengikuti ERD PRD §9 untuk akun, program, consent, audit, agreement, tracker, misi, ledger, reward, referral, dan notifikasi. Kolom `users.password` menyimpan hash bawaan Laravel. Kode referral unik disimpan pada `program_members` dan ditelusuri dari setiap `referral_invites` melalui foreign key. Keunikan kandidat saat ini berlaku per referrer. Aturan atribusi antar-referrer menunggu D18.
 
-Tabel Phase 2 tersedia untuk menyiapkan relasi. Aturan penukaran, reservasi stok, distribusi notifikasi, dan penerbitan bonus masih memerlukan implementasi. Database lokal belum diisi peserta, akun admin, atau aturan poin.
+Migration penyelesaian backend menambah lifecycle akun, aturan poin berversi, snapshot, outbox, dan privacy request. Isi database development belum dapat direkonsiliasi karena kendala autentikasi MySQL lokal. Migration hanya dijalankan dalam SQLite memory dan MySQL disposable selama pekerjaan ini; database development tidak dimigrasikan.
 
 ## About Laravel
 

@@ -39,20 +39,23 @@ class RewardRedemption
                 && ($reward->expires_at === null || CarbonImmutable::parse($reward->expires_at)->gt(now())), 409, 'Reward is unavailable.');
             abort_unless((int) $reward->point_cost > 0 && $reward->stock > $reward->stock_reserved, 409, 'Reward is unavailable.');
             $count = DB::table('reward_claims')->where('program_member_id', $member->id)->where('reward_id', $reward->id)
-                ->whereNotIn('status', ['cancelled', 'rejected', 'reversed'])->count();
+                ->whereNotIn('status', ['cancelled', 'rejected', 'reversed'])
+                ->where(fn ($q) => $q->where('status', '<>', 'expired')->orWhereNotExists(fn ($refund) => $refund->selectRaw('1')
+                    ->from('point_transactions')->whereColumn('reward_claim_id', 'reward_claims.id')->where('event_type', 'reward_refund')))->count();
             abort_if($count >= $reward->per_member_quota, 409, 'The reward quota is reached.');
             $balance = (int) DB::table('point_transactions')->where('program_member_id', $member->id)
                 ->lockForUpdate()->get(['points_delta'])->sum('points_delta');
             abort_if($balance < $reward->point_cost, 409, 'Insufficient points.');
             $ttl = filter_var(config('hai_phase2.claim_ttl_hours'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 8760]]);
             abort_unless($ttl !== false && is_bool(config('hai_phase2.approval_required'))
-                && is_bool(config('hai_phase2.refund_expired')), 503);
+                && is_bool(config('hai_phase2.refund_expired')) && is_bool(config('hai_phase2.refund_pending_expired')), 503);
             $expires = CarbonImmutable::now()->addHours($ttl);
             if ($reward->expires_at !== null) {
                 $expires = $expires->min(CarbonImmutable::parse($reward->expires_at));
             }
             $policy = ['reward_type' => $reward->reward_type, 'voucher_valid_days' => (int) $reward->voucher_valid_days,
                 'fulfillment' => $reward->fulfillment, 'refund_expired' => config('hai_phase2.refund_expired'),
+                'refund_pending_expired' => config('hai_phase2.refund_pending_expired'),
                 'approval_required' => config('hai_phase2.approval_required'), 'name' => $reward->name, 'terms' => $reward->terms];
             $id = DB::table('reward_claims')->insertGetId([
                 'program_member_id' => $member->id, 'reward_id' => $reward->id,
@@ -64,6 +67,8 @@ class RewardRedemption
                 'program_member_id' => $member->id, 'reward_claim_id' => $id, 'event_type' => 'reward_debit',
                 'points_delta' => -$reward->point_cost, 'ranking_eligible' => false,
                 'idempotency_key' => "reward-debit:{$id}", 'created_at' => now(),
+                'snapshot_json' => json_encode(['event' => 'reward_debit', 'points' => -(int) $reward->point_cost,
+                    'ranking_eligible' => false, 'policy' => $policy], JSON_THROW_ON_ERROR),
             ]);
             DB::table('rewards')->where('id', $reward->id)->increment('stock_reserved');
             AuditLog::record($actorId, 'reward_claim.created', 'reward_claim', $id, 'Member redemption.', [],
@@ -76,7 +81,7 @@ class RewardRedemption
         }, 3);
     }
 
-    public static function transition(?int $actorId, string $claimPublicId, string $action, string $reason, bool $memberAction = false): object
+    public static function transition(?int $actorId, string $claimPublicId, string $action, string $reason, bool $memberAction = false, ?string $fulfillmentReference = null): object
     {
         self::enabled();
         if ($actorId === null) {
@@ -92,7 +97,7 @@ class RewardRedemption
         abort_if($lookup === null, 404);
         abort_unless(in_array($action, $memberAction ? ['cancel'] : ['approve', 'reject', 'cancel', 'reverse', 'fulfill', 'expire'], true), 422);
 
-        return DB::transaction(function () use ($actorId, $lookup, $action, $reason, $memberAction): object {
+        return DB::transaction(function () use ($actorId, $lookup, $action, $reason, $memberAction, $fulfillmentReference): object {
             $member = ProgramMember::query()->forKol()->whereKey($lookup->program_member_id)
                 ->when($memberAction, fn ($query) => $query->where('user_id', $actorId)->accessible())
                 ->lockForUpdate()->firstOrFail();
@@ -113,6 +118,8 @@ class RewardRedemption
             abort_unless(isset($policy['reward_type'], $policy['voucher_valid_days'], $policy['refund_expired']), 409, 'Legacy claim requires reconciliation.');
             $target = ['approve' => 'issued', 'reject' => 'rejected', 'cancel' => 'cancelled', 'reverse' => 'reversed', 'fulfill' => 'fulfilled', 'expire' => 'expired'][$action];
             if ($claim->status === $target) {
+                abort_if($action === 'fulfill' && $claim->fulfillment_reference !== $fulfillmentReference, 409);
+
                 return $claim;
             }
             $pending = $claim->status === 'pending_verification';
@@ -126,6 +133,8 @@ class RewardRedemption
                 self::approve($claim->id, $reward, $policy, $actorId, $reason);
             } elseif ($action === 'fulfill') {
                 abort_unless($claim->status === 'issued' && $policy['reward_type'] === 'gift', 409, 'Claim cannot be fulfilled.');
+                abort_unless(is_string($fulfillmentReference) && trim($fulfillmentReference) !== '' && strlen($fulfillmentReference) <= 255, 422);
+                DB::table('reward_claims')->where('id', $claim->id)->update(['fulfillment_reference' => $fulfillmentReference, 'fulfilled_at' => now()]);
                 self::status($claim, 'fulfilled', $actorId, $reason);
             } elseif (in_array($action, ['cancel', 'reject', 'reverse', 'expire'], true)) {
                 $vouchers = DB::table('issued_vouchers')->where('reward_claim_id', $claim->id)->lockForUpdate()->get();
@@ -143,7 +152,8 @@ class RewardRedemption
                     DB::table('rewards')->where('id', $reward->id)->increment('stock');
                 }
                 DB::table('issued_vouchers')->where('reward_claim_id', $claim->id)->update(['status' => 'expired']);
-                if ($action !== 'expire' || $policy['refund_expired'] === true) {
+                $refundExpiry = $pending ? ($policy['refund_pending_expired'] ?? $policy['refund_expired']) : $policy['refund_expired'];
+                if ($action !== 'expire' || $refundExpiry === true) {
                     self::refund($claim, $actorId, $reason);
                 }
                 self::status($claim, $target, $actorId, $reason);
@@ -185,6 +195,7 @@ class RewardRedemption
             'program_member_id' => $claim->program_member_id, 'reward_claim_id' => $claim->id,
             'reversal_of_id' => $debit->id, 'event_type' => 'reward_refund', 'points_delta' => $claim->points_spent,
             'ranking_eligible' => false, 'idempotency_key' => "reward-refund:{$claim->id}", 'created_at' => now(),
+            'snapshot_json' => $debit->snapshot_json,
         ]);
         AuditLog::record($actorId, 'point_transaction.reversed', 'point_transaction', $id, $reason,
             ['debit_id' => $debit->id], ['points_delta' => $claim->points_spent]);

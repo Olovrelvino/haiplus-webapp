@@ -54,13 +54,18 @@ class InAppNotificationController extends Controller
         $record = DB::table('notification_preferences')->where('program_member_id', $member->id)->first();
 
         return response()->json(['data' => ['checkin_reminders' => (bool) ($record->checkin_reminders ?? false),
-            'mission_reminders' => (bool) ($record->mission_reminders ?? false)]]);
+            'mission_reminders' => (bool) ($record->mission_reminders ?? false),
+            'channel' => 'in_app', 'reminder_hour' => (int) ($record->reminder_hour ?? 18),
+            'channel_consented' => false]]);
     }
 
     public function updatePreferences(Request $request, string $membership): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);
-        $data = $request->validate(['checkin_reminders' => ['required', 'boolean'], 'mission_reminders' => ['required', 'boolean']]);
+        $data = $request->validate(['checkin_reminders' => ['required', 'boolean'], 'mission_reminders' => ['required', 'boolean'],
+            'channel' => ['sometimes', 'in:in_app'], 'reminder_hour' => ['sometimes', 'integer', 'between:0,23'],
+            'channel_consented' => ['sometimes', 'boolean']]);
+        unset($data['channel'], $data['channel_consented']);
         DB::transaction(function () use ($request, $member, $data): void {
             DB::table('program_members')->where('id', $member->id)->lockForUpdate()->first();
             $previous = DB::table('notification_preferences')->where('program_member_id', $member->id)->first();

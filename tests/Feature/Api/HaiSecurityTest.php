@@ -5,7 +5,6 @@ namespace Tests\Feature\Api;
 use App\Models\ProgramMember;
 use App\Models\User;
 use App\Support\PublicId;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -13,6 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Mockery;
+use Tests\Support\RefreshIsolatedDatabase as RefreshDatabase;
 use Tests\TestCase;
 
 class HaiSecurityTest extends TestCase

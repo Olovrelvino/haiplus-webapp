@@ -4,12 +4,12 @@ namespace Tests\Feature\Api;
 
 use App\Models\ProgramMember;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Support\RefreshIsolatedDatabase as RefreshDatabase;
 use Tests\TestCase;
 
 class HaiMvpApiTest extends TestCase
@@ -21,6 +21,8 @@ class HaiMvpApiTest extends TestCase
         parent::setUp();
 
         $this->travelTo(Carbon::parse('2026-11-27 18:00:00', 'UTC'));
+        DB::table('point_rules')->update(['effective_from' => now()->subYear()]);
+        DB::table('point_rules')->where('event_type', 'daily_checkin')->update(['is_active' => false]);
         config([
             'hai.policies.program_terms' => ['version' => 'terms-test-1', 'url' => 'https://example.test/terms'],
             'hai.policies.progress_data' => ['version' => 'progress-test-1', 'url' => 'https://example.test/privacy'],
@@ -61,7 +63,7 @@ class HaiMvpApiTest extends TestCase
     public function test_operational_intake_creates_only_inactive_member_accounts(): void
     {
         $endpoint = '/api/admin/member-accounts';
-        $payload = ['name' => 'New member', 'email' => 'new-member@example.test', 'role' => User::OPERATIONAL_ADMIN,
+        $payload = ['name' => 'New member', 'email' => 'new-member@example.test', 'phone' => '081234567890', 'role' => User::OPERATIONAL_ADMIN,
             'status' => 'active', 'password' => 'attempted-password', 'public_id' => (string) Str::uuid()];
         $this->actingAs($this->member()->user)->postJson($endpoint, $payload)->assertForbidden();
         $this->actingAs($this->admin())->postJson($endpoint, ['email' => 'bad'])
@@ -194,6 +196,7 @@ class HaiMvpApiTest extends TestCase
 
     public function test_mission_revision_keeps_evidence_and_a_retried_approval_does_not_duplicate_points(): void
     {
+        DB::table('point_rules')->where('event_type', 'instagram_story')->update(['points' => 13]);
         Storage::fake('local');
         config(['hai.operational_mission_points_enabled' => true, 'hai.mission_ranking_eligible' => true]);
         $admin = $this->admin();

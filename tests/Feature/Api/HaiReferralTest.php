@@ -9,7 +9,8 @@ class HaiReferralTest extends HaiPhaseTwoTestCase
 {
     public function test_bonus_requires_approved_and_real_joined_member_and_is_credited_once(): void
     {
-        config(['hai_phase2.referral_bonus' => 30, 'hai_phase2.referral_bonus_cap' => 30]);
+        DB::table('point_rules')->where('event_type', 'referral_bonus')->update(['points' => 30]);
+        config(['hai_phase2.referral_bonus_cap' => 30]);
         $referrer = $this->fundedMember();
         $url = '/api/member/programs/'.$referrer->public_id;
         $code = $this->actingAs($referrer->user)->postJson($url.'/referral-code')->assertOk()->json('data.code');
@@ -71,7 +72,8 @@ class HaiReferralTest extends HaiPhaseTwoTestCase
 
     public function test_join_checks_contact_account_enrollment_and_cap_without_reactivating_candidate(): void
     {
-        config(['hai_phase2.referral_bonus' => 30, 'hai_phase2.referral_bonus_cap' => 0]);
+        DB::table('point_rules')->where('event_type', 'referral_bonus')->update(['points' => 30]);
+        config(['hai_phase2.referral_bonus_cap' => 0]);
         $member = $this->fundedMember();
         $base = '/api/member/programs/'.$member->public_id;
         $code = $this->actingAs($member->user)->postJson($base.'/referral-code')->json('data.code');
@@ -92,7 +94,8 @@ class HaiReferralTest extends HaiPhaseTwoTestCase
 
     public function test_bonus_event_and_join_roll_back_if_audit_fails(): void
     {
-        config(['hai_phase2.referral_bonus' => 10, 'hai_phase2.referral_bonus_cap' => 20]);
+        DB::table('point_rules')->where('event_type', 'referral_bonus')->update(['points' => 10]);
+        config(['hai_phase2.referral_bonus_cap' => 20]);
         $member = $this->fundedMember();
         $base = '/api/member/programs/'.$member->public_id;
         $code = $this->actingAs($member->user)->postJson($base.'/referral-code')->json('data.code');
@@ -103,7 +106,7 @@ class HaiReferralTest extends HaiPhaseTwoTestCase
         DB::table('program_members')->where('id', $candidate->id)->update(['joined_at' => now()]);
         $review = '/api/admin/referrals/'.$referral.'/review';
         $this->actingAs($this->admin())->postJson($review, ['decision' => 'approved', 'reason' => 'Accepted'])->assertOk();
-        DB::unprepared("CREATE TEMP TRIGGER deny_referral_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        $this->rejectDatabaseInsert('deny_referral_audit', 'audit_logs');
         $this->postJson($review, ['decision' => 'joined', 'reason' => 'Joined', 'candidate_program_member_id' => $candidate->public_id])->assertInternalServerError();
         $this->assertDatabaseHas('referral_invites', ['public_id' => $referral, 'status' => 'approved', 'candidate_joined_at' => null]);
         $this->assertDatabaseMissing('point_transactions', ['event_type' => 'referral_bonus']);

@@ -59,7 +59,7 @@ class PhaseTwoTick extends Command
                 continue;
             }
             $preferences = DB::table('notification_preferences')->where('program_member_id', $member->id)->first();
-            if ($preferences?->checkin_reminders && $local->hour === $hour
+            if ($preferences?->checkin_reminders && $local->hour === (int) ($preferences->reminder_hour ?? $hour)
                 && ! DB::table('daily_checkins')->where('program_member_id', $member->id)->where('checkin_date', $date)->exists()) {
                 InAppNotification::send($member->id, 'checkin_reminder', 'checkin:'.$date, ['date' => $date]);
             }

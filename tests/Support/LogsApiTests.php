@@ -26,7 +26,7 @@ trait LogsApiTests
     {
         $started = microtime(true);
         $role = $this->app['auth']->guard()->user()?->role ?? 'guest';
-        $role = in_array($role, ['guest', 'member', 'operational_admin', 'super_admin'], true) ? $role : 'authenticated_other';
+        $role = in_array($role, ['guest', 'member', 'operational_admin'], true) ? $role : 'authenticated_other';
         $outerWrites = $this->apiObservedWrites;
         $this->apiObservedWrites = [];
         $response = null;

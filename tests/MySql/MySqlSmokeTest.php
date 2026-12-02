@@ -37,6 +37,10 @@ final class MySqlSmokeTest extends MySqlTestCase
         foreach (['program_members' => ['id', 'user_id', 'program_id'],
             'reward_claims' => ['id', 'program_member_id', 'reward_id'],
             'point_transactions' => ['id', 'program_member_id', 'reward_claim_id'],
+            'account_invitations' => ['id', 'user_id', 'program_member_id'],
+            'otp_challenges' => ['id', 'account_invitation_id'],
+            'outbound_messages' => ['id', 'user_id'],
+            'privacy_requests' => ['id', 'program_member_id'],
             'issued_vouchers' => ['id', 'reward_claim_id']] as $table => $columns) {
             $types = DB::table('information_schema.columns')->where('table_schema', Isolation::settings()['schema'])
                 ->where('table_name', $table)->selectRaw('COLUMN_TYPE AS field_type, COLUMN_NAME AS field_name')
@@ -61,5 +65,20 @@ final class MySqlSmokeTest extends MySqlTestCase
             'user_id' => PHP_INT_MAX, 'program_id' => PHP_INT_MAX,
             'start_date' => '2026-11-01', 'end_date' => '2027-01-29', 'status' => 'active',
         ]);
+    }
+
+    public function test_new_public_resources_and_role_and_phone_constraints_are_enforced(): void
+    {
+        $schema = Isolation::settings()['schema'];
+        foreach (['point_rules', 'account_invitations', 'otp_challenges', 'outbound_messages', 'privacy_requests'] as $table) {
+            $column = DB::table('information_schema.columns')->where('table_schema', $schema)->where('table_name', $table)
+                ->where('column_name', 'public_id')->selectRaw('IS_NULLABLE AS nullable_value')->first();
+            $this->assertSame('NO', $column->nullable_value);
+            $this->assertTrue(Schema::hasIndex($table, ['public_id'], 'unique'));
+        }
+        $role = DB::table('information_schema.columns')->where('table_schema', $schema)->where('table_name', 'users')
+            ->where('column_name', 'role')->selectRaw('COLUMN_TYPE AS field_type')->first();
+        $this->assertSame("enum('member','operational_admin')", $role->field_type);
+        $this->assertTrue(Schema::hasIndex('users', ['phone_e164'], 'unique'));
     }
 }

@@ -25,6 +25,7 @@ final class ApiTestExtension implements Extension, Tracer
 
     public function bootstrap(Configuration $configuration, Facade $facade, ParameterCollection $parameters): void
     {
+        $facade->replaceOutput();
         ApiTestLog::begin();
         $facade->registerTracer($this);
     }

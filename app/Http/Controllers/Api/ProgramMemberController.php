@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\ProgramMember;
 use App\Models\User;
+use App\Support\AccountActivation;
 use App\Support\AuditLog;
+use App\Support\IndonesianPhone;
 use App\Support\PublicId;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -19,22 +21,95 @@ use Illuminate\Validation\ValidationException;
 
 class ProgramMemberController extends Controller
 {
+    public function update(Request $request, string $programMember): JsonResponse
+    {
+        $data = $request->validate(['start_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'reason' => ['required', 'string', 'max:1000']]);
+
+        return DB::transaction(function () use ($request, $programMember, $data): JsonResponse {
+            $member = ProgramMember::query()->forKol()->where('public_id', $programMember)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($member->status, ['invited', 'approved'], true) && $member->joined_at === null, 409);
+            $days = CarbonImmutable::parse($data['start_date'])->diffInDays(CarbonImmutable::parse($data['end_date'])) + 1;
+            abort_unless((int) $days === (int) $member->program->duration_days, 422);
+            $before = $member->only(['start_date', 'end_date']);
+            $member->forceFill(['start_date' => $data['start_date'], 'end_date' => $data['end_date']])->save();
+            AuditLog::record($request->user()->id, 'program_member.updated', 'program_member', $member->id, $data['reason'],
+                $before, $member->only(['start_date', 'end_date']));
+
+            return response()->json(['data' => ['id' => $member->public_id] + $member->only(['start_date', 'end_date', 'status'])]);
+        }, 3);
+    }
+
+    public function transition(Request $request, string $programMember): Response
+    {
+        $data = $request->validate(['status' => ['required', 'in:approved,active,suspended,rejected,completed'],
+            'reason' => ['required', 'string', 'max:1000']]);
+        DB::transaction(function () use ($request, $programMember, $data): void {
+            $member = ProgramMember::query()->forKol()->where('public_id', $programMember)->lockForUpdate()->firstOrFail();
+            $allowed = ['invited' => ['approved', 'rejected'], 'approved' => ['suspended', 'rejected'],
+                'active' => ['suspended', 'completed'], 'suspended' => ['active', 'rejected']];
+            if ($member->status === $data['status']) {
+                return;
+            }
+            abort_unless(in_array($data['status'], $allowed[$member->status] ?? [], true), 409);
+            if ($data['status'] === 'active') {
+                abort_unless($member->joined_at !== null && $member->user->status === 'active', 409);
+            }
+            if ($data['status'] === 'completed') {
+                abort_unless(CarbonImmutable::today($member->program->timezone)->toDateString() >= $member->end_date, 409);
+            }
+            $before = $member->status;
+            $member->forceFill(['status' => $data['status']])->save();
+            AuditLog::record($request->user()->id, 'program_member.transitioned', 'program_member', $member->id,
+                $data['reason'], ['status' => $before], ['status' => $data['status']]);
+        }, 3);
+
+        return response()->noContent();
+    }
+
+    public function updateAccount(Request $request, string $account): JsonResponse
+    {
+        $data = $request->validate(['name' => ['required', 'string', 'max:255'],
+            'phone' => ['sometimes', 'string', 'max:32'], 'reason' => ['required', 'string', 'max:1000']]);
+
+        return DB::transaction(function () use ($request, $account, $data): JsonResponse {
+            $user = User::query()->where('role', User::MEMBER)->where('public_id', $account)->lockForUpdate()->firstOrFail();
+            if (isset($data['phone'])) {
+                abort_unless($user->onboarded_at === null && $user->phone_verified_at === null, 409);
+                $phone = IndonesianPhone::normalize($data['phone']);
+                abort_if(User::query()->where('phone_e164', $phone)->where('id', '<>', $user->id)->exists(), 409);
+                $user->forceFill(['phone' => $phone, 'phone_e164' => $phone]);
+                $user->forceFill(['auth_version' => $user->auth_version + 1]);
+                AccountActivation::revoke($user->id);
+            }
+            $user->forceFill(['name' => $data['name']])->save();
+            AuditLog::record($request->user()->id, 'member_account.updated', 'user', $user->id, $data['reason'], [], []);
+
+            return response()->json(['data' => ['id' => $user->public_id, 'name' => $user->name]]);
+        }, 3);
+    }
+
     public function storeAccount(Request $request): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'ascii', 'email', 'max:255'],
+            'phone' => ['required', 'string', 'max:32'],
         ]);
 
         $email = User::normalizeEmail($data['email']);
+        $phone = IndonesianPhone::normalize($data['phone']);
+        abort_if(User::query()->where('phone_e164', $phone)->exists(), 409);
         abort_if(User::query()->whereEmailIgnoringCase($email)->exists(), 409, 'An account with that email already exists.');
 
-        $account = DB::transaction(function () use ($request, $data, $email): User {
+        $account = DB::transaction(function () use ($request, $data, $email, $phone): User {
             $account = User::query()->createOrFirst(['email' => $email], [
                 'name' => $data['name'],
                 'password' => Str::random(64),
             ]);
             abort_unless($account->wasRecentlyCreated, 409, 'An account with that email already exists.');
+            $account->forceFill(['phone' => $phone, 'phone_e164' => $phone])->save();
             $account->refresh();
             AuditLog::record($request->user()->id, 'member_account.created', 'user', $account->id,
                 'Operational member account intake.', [], $account->only(['role', 'status']));

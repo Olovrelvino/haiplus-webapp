@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('hai:phase2-tick')->everyFifteenMinutes()->withoutOverlapping(10);
+Schedule::command('hai:maintenance')->everyMinute()->withoutOverlapping(10);

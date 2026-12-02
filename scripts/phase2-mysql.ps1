@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch] $CheckOnly,
-    [string] $Filter = ''
+    [string] $Filter = '',
+    [switch] $Api
 )
 
 Set-StrictMode -Version Latest
@@ -128,7 +129,8 @@ try {
     & $php tests/MySql/console.php prepare
     if ($LASTEXITCODE -ne 0) { throw 'Verified disposable database preparation failed.' }
     Write-Output "Disposable MySQL verified on loopback port $port; artifacts: $run"
-    $testArguments = @('vendor/phpunit/phpunit/phpunit', '--configuration', 'phpunit.mysql.xml', '--no-output', '--fail-on-risky', '--fail-on-warning', '--fail-on-empty-test-suite')
+    $configuration = if ($Api) { 'phpunit.mysql-api.xml' } else { 'phpunit.mysql.xml' }
+    $testArguments = @('vendor/phpunit/phpunit/phpunit', '--configuration', $configuration, '--no-output', '--fail-on-risky', '--fail-on-warning', '--fail-on-empty-test-suite')
     if ($Filter) { $testArguments += @('--filter', $Filter) }
     & $php @testArguments
     if ($LASTEXITCODE -ne 0) { throw 'Disposable MySQL tests failed.' }

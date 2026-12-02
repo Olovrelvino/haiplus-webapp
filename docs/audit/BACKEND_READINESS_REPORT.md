@@ -41,7 +41,7 @@ Audit 27 November 2026 terhadap [PRD HAI+ v1.1, 25 November 2026](../../design/r
 | §4.1, §10.3, D19 | **Partially implemented** — reminder dan notifikasi status | Home menyertakan daftar assignment to_do/revision sebagai pengingat. Tidak ada worker/scheduler deadline/check-in, pengiriman notifikasi status, preferensi, atau kanal komunikasi. P1 kanal merupakan Phase 2. Reminder dasar Home perlu test payload. [Home](../../app/Http/Controllers/Api/MemberProgramController.php#L31) · [Console](../../routes/console.php) |
 | §11.2–11.3 | **Partially tested** — security, integritas dan audit | Gate per role, UUID, IP/account throttling, log QueryException dan signed photo terbukti pada subset skenario. N01/N07–N09/N12/N15/N33–N36 menambah bukti replay/logout, relasi dan write lintas pemilik. Uji MySQL, browser HTTPS dan staging restore belum dilakukan. [Cakupan keamanan](SECURITY_COVERAGE_REPORT.md) |
 | §11.2, §11.3.14, §12 | **Untested** — backup/restore, pemantauan, impor dan kesiapan deploy | Restore staging, load, pemantauan, jadwal backup dan uji dengan fixture realistis tidak terverifikasi dari repo dan suite. Audit operasional mencatat subset tindakan. Hasil pengujian pada lingkungan target diperlukan sesuai PRD. |
-| A01–A04 | **Not implemented** — pengelolaan Super Admin | Scope peran audit hanya Member, Admin Operasional, Guest. Ada role untuk akses sesi umum, tanpa API kelola role staff/kebijakan, audit viewer atau investigasi/pemulihan. |
+| A01–A04 | **Dihapus dari scope terbaru** | Keputusan pengguna 1 Desember 2026 hanya mendukung Member dan Admin Operational. Konfigurasi poin dipindahkan ke API Ops; tidak ada role staff tambahan. |
 
 ## Phase 2 dan Phase 3
 

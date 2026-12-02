@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'tracker_retention_days' => env('HAI_TRACKER_RETENTION_DAYS', 180),
+    'referral_retention_days' => env('HAI_REFERRAL_RETENTION_DAYS', 180),
     'checkins_enabled' => env('HAI_LOCAL_DAY_CHECKINS_ENABLED', false),
     'point_adjustments_enabled' => env('HAI_OPERATIONAL_POINT_ADJUSTMENTS_ENABLED', false),
     'operational_mission_points_enabled' => env('HAI_OPERATIONAL_MISSION_POINTS_ENABLED', false),

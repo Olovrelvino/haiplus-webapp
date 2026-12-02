@@ -28,6 +28,9 @@ class SessionController extends Controller
         if (! Auth::guard('web')->attemptWhen($login, fn (User $user) => $user->canAccessHai())) {
             throw ValidationException::withMessages(['email' => [__('auth.failed')]]);
         }
+        $request->session()->forget('account_grant');
+        $request->session()->regenerate(true);
+        $request->session()->put('auth_version', $request->user('web')->auth_version);
 
         return $this->show($request);
     }

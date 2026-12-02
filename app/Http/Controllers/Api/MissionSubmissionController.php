@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Support\AuditLog;
 use App\Support\InAppNotification;
+use App\Support\PointRules;
 use App\Support\PrivateMedia;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -61,6 +62,7 @@ class MissionSubmissionController extends Controller
 
         try {
             return DB::transaction(function () use ($request, $assignment, $member, $disk, &$key): JsonResponse {
+                $member = ProgramMember::query()->whereKey($member->id)->accessible()->lockForUpdate()->firstOrFail();
                 $record = $this->assignments($member->id)->where('a.public_id', $assignment)->lockForUpdate()->first();
                 abort_if($record === null, 404);
                 abort_unless($member->status === 'active' && in_array($record->status, ['to_do', 'revision'], true),
@@ -113,6 +115,8 @@ class MissionSubmissionController extends Controller
                 }
 
                 DB::table('mission_assignments')->where('id', $record->id)->update(['status' => 'submitted']);
+                AuditLog::record($request->user()->id, 'mission_submission.submitted', 'mission_submission', $id,
+                    'Member submitted evidence.', [], ['version' => $version]);
 
                 return response()->json(['data' => ['id' => $publicId, 'version' => $version, 'status' => 'submitted']], 201);
             });
@@ -128,11 +132,15 @@ class MissionSubmissionController extends Controller
     public function review(Request $request, string $assignment, string $submission): Response
     {
         $data = $request->validate([
-            'decision' => ['required', 'in:approved,revision'],
+            'decision' => ['required', 'in:approved,revision,rejected'],
             'comment' => ['required', 'string', 'max:1000'],
         ]);
 
         DB::transaction(function () use ($request, $data, $assignment, $submission): void {
+            $lookup = DB::table('mission_assignments')->where('public_id', $assignment)->first();
+            abort_unless($lookup, 404);
+            $member = ProgramMember::query()->forKol()->whereKey($lookup->program_member_id)->lockForUpdate()->firstOrFail();
+            abort_unless($member->status === 'active' && $member->user->status === 'active', 409);
             $record = $this->assignments()->where('a.public_id', $assignment)->lockForUpdate()->first();
             abort_if($record === null, 404);
             $versions = DB::table('mission_submissions')->where('mission_assignment_id', $record->id);
@@ -145,7 +153,27 @@ class MissionSubmissionController extends Controller
             $actor = $request->user()->id;
             $points = (int) $record->point_value;
 
-            if ($decision === 'approved' && $points > 0) {
+            if ($record->point_event !== null && $decision === 'approved') {
+                $snapshot = $record->point_snapshot_json ? json_decode($record->point_snapshot_json, true, flags: JSON_THROW_ON_ERROR)
+                    : PointRules::snapshot($record->point_event);
+                $points = $snapshot['points'];
+                if ($record->point_event === 'content_insights') {
+                    abort_unless(PointRules::qualifyingParent($record->parent_mission_id, $record->program_member_id), 409);
+                }
+                if ($record->point_event === 'weekly_reflection') {
+                    $start = CarbonImmutable::today($record->timezone)->startOfWeek()->toDateString();
+                    abort_if(DB::table('point_transactions')->where('program_member_id', $record->program_member_id)
+                        ->where('event_type', 'weekly_reflection')->whereBetween('ranking_date', [$start, CarbonImmutable::parse($start)->addDays(6)->toDateString()])
+                        ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('point_transactions as reversals')
+                            ->whereColumn('reversals.reversal_of_id', 'point_transactions.id'))->exists(), 409);
+                }
+                PointRules::credit($record->program_member_id, $snapshot, 'mission-approved:'.$record->id,
+                    CarbonImmutable::today($record->timezone)->toDateString(), $actor);
+            }
+
+            if ($record->point_event === null && $decision === 'approved' && $points > 0) {
+                abort_unless(in_array($record->type, ['story', 'reels', 'tiktok', 'reflection', 'weekly_reflection',
+                    'healthy_habit_challenge', 'instagram_story', 'instagram_reels_tiktok', 'content_insights'], true), 409);
                 $ranking = config('hai.mission_ranking_eligible');
                 abort_unless(config('hai.operational_mission_points_enabled') === true && is_bool($ranking),
                     503, 'The mission point policy is unavailable.');
@@ -157,6 +185,8 @@ class MissionSubmissionController extends Controller
                     'ranking_date' => CarbonImmutable::today($record->timezone)->toDateString(),
                     'idempotency_key' => "mission-approved:{$record->id}",
                     'created_at' => now(),
+                    'snapshot_json' => json_encode(['event' => 'mission_approved', 'points' => $points,
+                        'ranking_eligible' => $ranking, 'legacy_assignment' => true], JSON_THROW_ON_ERROR),
                 ]);
                 AuditLog::record($actor, 'point_transaction.credited', 'point_transaction', $credit, $data['comment'], [],
                     ['mission_assignment_id' => $record->id, 'points_delta' => $points]);
@@ -198,10 +228,12 @@ class MissionSubmissionController extends Controller
             ->join('program_members as pm', 'pm.id', '=', 'a.program_member_id')
             ->join('programs as p', 'p.id', '=', 'm.program_id')
             ->whereColumn('pm.program_id', 'm.program_id')
+            ->whereIn('m.status', ['published', 'archived'])
             ->when($membership !== null, fn (Builder $query) => $query->where('a.program_member_id', $membership))
             ->select(['a.id', 'a.public_id', 'a.program_member_id', 'a.status', 'a.assigned_at', 'a.due_at',
                 'pm.public_id as member_public_id', 'm.public_id as mission_public_id', 'p.public_id as program_public_id',
-                'p.timezone', 'm.title', 'm.brief', 'm.type', 'm.point_value', 'm.evidence_requirements_json']);
+                'p.timezone', 'm.title', 'm.brief', 'm.type', 'm.point_value', 'm.evidence_requirements_json',
+                'm.point_event', 'm.parent_mission_id', 'a.point_snapshot_json']);
     }
 
     private function show(string $assignment, ?ProgramMember $membership): JsonResponse
@@ -239,6 +271,10 @@ class MissionSubmissionController extends Controller
 
     private function assignmentData(object $record): array
     {
+        if ($record->point_snapshot_json !== null) {
+            $record->point_value = (int) json_decode($record->point_snapshot_json, true, flags: JSON_THROW_ON_ERROR)['points'];
+        }
+
         return [
             'id' => $record->public_id,
             'program_member_id' => $record->member_public_id,

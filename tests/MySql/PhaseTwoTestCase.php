@@ -15,6 +15,7 @@ abstract class PhaseTwoTestCase extends MySqlTestCase
     {
         parent::setUp();
         config(self::policy());
+        DB::table('point_rules')->where('event_type', 'referral_bonus')->update(['points' => 30]);
     }
 
     public static function policy(): array
@@ -25,11 +26,12 @@ abstract class PhaseTwoTestCase extends MySqlTestCase
             'hai_phase2.claim_ttl_hours' => 24, 'hai_phase2.refund_expired' => true,
             'hai_phase2.allow_issued_reversal' => false,
             'hai_phase2.referrals_enabled' => true, 'hai_phase2.notifications_enabled' => true,
-            'hai_phase2.referral_bonus' => 30, 'hai_phase2.referral_bonus_cap' => 30,
+            'hai_phase2.referral_bonus_cap' => 30,
             'hai_phase2.referral_invite_cap' => 5,
             'hai_phase2.referral_hash_key' => 'mysql-phase2-synthetic-referral-key-v1',
             'hai_phase2.reminders_enabled' => true, 'hai_phase2.checkin_reminder_hour' => 18,
             'hai.policies.program_terms' => ['version' => 'mysql-v1', 'url' => 'https://example.test/program-terms'],
+            'hai.policies.progress_data' => ['version' => 'mysql-v1', 'url' => 'https://example.test/progress-data'],
         ];
     }
 

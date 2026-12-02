@@ -12,23 +12,24 @@ use Illuminate\Support\ServiceProvider;
 class AppServiceProvider extends ServiceProvider
 {
     /**
-     * Register any application services.
-     */
-    public function register(): void
-    {
-        //
-    }
-
-    /**
      * Bootstrap any application services.
      */
     public function boot(): void
     {
         Gate::define('access-hai', fn (User $user) => $user->canAccessHai());
         Gate::define('access-member', fn (User $user) => $user->role === User::MEMBER && $user->canAccessHai());
+        Gate::define('access-own-privacy', fn (User $user) => $user->role === User::MEMBER && $user->status === 'active');
         Gate::define('manage-program-members', fn (User $user) => $user->role === User::OPERATIONAL_ADMIN && $user->canAccessHai());
 
         RateLimiter::for('hai-csrf', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
+        RateLimiter::for('hai-invitations', fn (Request $request) => Limit::perMinute(5)->by($request->user()?->id ?? $request->ip()));
+        RateLimiter::for('hai-activation', function (Request $request): array {
+            $token = $request->input('invitation_token');
+            $key = is_string($token) ? $token : (string) $request->session()->get('account_grant.invitation_id', $request->ip());
+
+            return [Limit::perMinute(10)->by('activation-ip:'.$request->ip()),
+                Limit::perHour(30)->by('activation-token:'.hash('sha256', $key))];
+        });
         RateLimiter::for('hai-login', function (Request $request): array {
             $limits = [Limit::perMinute(5)->by('ip:'.$request->ip())];
             $email = $request->input('email');

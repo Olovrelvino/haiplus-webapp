@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Module', 'Api', 'Regression', 'MySql')]
+    [ValidateSet('Module', 'Api', 'Regression', 'MySql', 'MySqlApi')]
     [string] $Scope = 'Api',
     [string] $Module = ''
 )
@@ -23,7 +23,9 @@ try {
     $runner = @('vendor/phpunit/phpunit/phpunit', '--configuration', 'phpunit.xml', '--no-output', '--fail-on-risky', '--fail-on-warning', '--fail-on-empty-test-suite')
     & $php @runner --filter TestingDatabaseIsolationTest
     if ($LASTEXITCODE -ne 0) { throw 'Testing isolation preflight failed. No target tests executed.' }
-    if ($Scope -eq 'MySql') {
+    if ($Scope -eq 'MySqlApi') {
+        & (Join-Path $PSScriptRoot 'phase2-mysql.ps1') -Api -Filter $Module
+    } elseif ($Scope -eq 'MySql') {
         & (Join-Path $PSScriptRoot 'phase2-mysql.ps1') -Filter $Module
     } else {
         if ($Scope -eq 'Api') { $runner += 'tests/Feature/Api' }

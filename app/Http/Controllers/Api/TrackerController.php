@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Support\PrivateMedia;
+use App\Support\TrackerAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,11 +38,11 @@ class TrackerController extends Controller
             'weight_kg' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999.99'],
         ]);
         $id = (string) Str::uuid();
-        DB::table('weight_entries')->insert($data + [
+        TrackerAccess::write($member, $request->user(), fn () => DB::table('weight_entries')->insert($data + [
             'public_id' => $id,
             'program_member_id' => $member->id,
             'created_at' => now(),
-        ]);
+        ]));
 
         return response()->json(['data' => ['id' => $id] + $data], 201, ['Cache-Control' => 'no-store']);
     }
@@ -66,12 +67,12 @@ class TrackerController extends Controller
             'notes' => ['nullable', 'string', 'max:65535'],
         ]);
         $id = (string) Str::uuid();
-        DB::table('activity_logs')->insert($data + [
+        TrackerAccess::write($member, $request->user(), fn () => DB::table('activity_logs')->insert($data + [
             'public_id' => $id,
             'program_member_id' => $member->id,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ]));
 
         return response()->json(['data' => ['id' => $id] + $data], 201, ['Cache-Control' => 'no-store']);
     }
@@ -108,14 +109,14 @@ class TrackerController extends Controller
         $id = (string) Str::uuid();
 
         try {
-            DB::table('progress_photos')->insert([
+            TrackerAccess::write($member, $request->user(), fn () => DB::table('progress_photos')->insert([
                 'public_id' => $id,
                 'program_member_id' => $member->id,
                 'private_file_key' => $key,
                 'captured_on' => $data['captured_on'],
                 'angle' => $data['angle'],
                 'uploaded_at' => now(),
-            ]);
+            ]));
         } catch (Throwable $exception) {
             $disk->delete($key);
 

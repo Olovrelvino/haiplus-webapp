@@ -1,5 +1,7 @@
 # Kebijakan provisional Phase 2
 
+Arsip keputusan implementasi 30 November 2026. [Keputusan backend 1 Desember 2026](../backend/PROVISIONAL_DECISIONS.md) menggantikan nominal bonus/cap, aturan pending expiry, pengajuan ulang, onboarding, privasi dan notification yang berubah. Tabel lama di bawah dipertahankan sebagai riwayat pembahasan.
+
 Belum disahkan PIC. Seluruh flag default false, bonus/cap default nol, dummy seed tidak mengaktifkan reward. PRD v1.1 tanggal 25 November 2026, halaman 15–16, 28–30 dan 34–35 menjadi sumber kebutuhan; angka pada mockup tidak menjadi aturan.
 
 ## Aturan terverifikasi dari PRD
@@ -62,4 +64,4 @@ Legacy rewards tanpa program tidak dapat di-claim. Legacy claims/referrals tanpa
 
 `Database\Seeders\PhaseTwoDemoSeeder` hanya boleh berjalan di APP_ENV=testing, konfigurasi uncached, seluruh koneksi SQL SQLite memory, dan PRAGMA tanpa persisted/attached DB. Seed membuat program/member sintetik, kredit dummy non-ranking dan tiga reward inactive. Default seeder tidak memanggilnya. Seeder tidak mengubah flag, membuat kredensial riil, atau memberi nilai finansial nyata.
 
-PIC harus menyetujui D15–D19, privacy/retensi/notice Phase 1 yang masih terbuka, dan hasil UAT sebelum konfigurasi diaktifkan untuk data riil. Tidak ada frontend, fitur Super Admin, deployment, scheduler OS, email/WA/push atau shipping/payment integration pada perubahan ini.
+PIC harus menyetujui D15–D19, privacy/retensi/notice Phase 1 yang masih terbuka, dan hasil UAT sebelum konfigurasi diaktifkan untuk data riil. Tidak ada frontend, administrasi sistem tambahan, deployment, scheduler OS, email/WA/push atau shipping/payment integration pada perubahan historis ini.

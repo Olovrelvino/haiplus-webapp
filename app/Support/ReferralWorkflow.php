@@ -61,7 +61,8 @@ class ReferralWorkflow
             $cap = self::integerPolicy('referral_invite_cap', 1, 10000);
             abort_if(DB::table('referral_invites')->where('referrer_program_member_id', $member->id)->count() >= $cap,
                 409, 'Referral invitation quota is reached.');
-            $policy = ['bonus' => self::integerPolicy('referral_bonus', 0, 1000000),
+            $snapshot = PointRules::snapshot('referral_bonus');
+            $policy = ['bonus' => $snapshot['points'], 'point_snapshot' => $snapshot,
                 'data_notice_acknowledged' => true, 'hash_version' => 'hmac-sha256-referral-key-v1'];
             $id = DB::table('referral_invites')->insertGetId([
                 'referrer_program_member_id' => $member->id, 'candidate_contact_hash' => $hash,
@@ -101,6 +102,7 @@ class ReferralWorkflow
             $referrer = $members->get($lookup->referrer_id);
             abort_if($referrer === null, 404);
             $record = DB::table('referral_invites')->where('id', $lookup->id)->lockForUpdate()->first();
+            abort_if($record->contact_erased_at !== null, 409, 'Referral contact retention has elapsed.');
             if ($record->status === $decision) {
                 abort_if($decision === 'joined' && (int) $record->candidate_program_member_id !== $candidateLookup?->id,
                     409, 'Referral already belongs to another candidate.');
@@ -134,12 +136,8 @@ class ReferralWorkflow
                     ->where('event_type', 'referral_bonus')->lockForUpdate()->get(['points_delta'])->sum('points_delta');
                 $award = $credited + $bonus <= $cap ? $bonus : 0;
                 if ($award > 0) {
-                    $id = DB::table('point_transactions')->insertGetId([
-                        'program_member_id' => $referrer->id, 'event_type' => 'referral_bonus', 'points_delta' => $award,
-                        'ranking_eligible' => false, 'idempotency_key' => 'referral-bonus:'.$record->id, 'created_at' => now(),
-                    ]);
-                    AuditLog::record($actorId, 'point_transaction.credited', 'point_transaction', $id, $reason, [],
-                        ['referral_invite_id' => $record->id, 'points_delta' => $award, 'cap' => $cap]);
+                    PointRules::credit($referrer->id, $policy['point_snapshot'] ?? ['event' => 'referral_bonus',
+                        'points' => $award, 'ranking_eligible' => false], 'referral-bonus:'.$record->id, null, $actorId);
                 }
                 $update += ['candidate_program_member_id' => $joined->id, 'candidate_joined_at' => $joined->joined_at, 'bonus_points' => $award];
             }

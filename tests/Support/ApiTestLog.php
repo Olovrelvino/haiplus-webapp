@@ -136,7 +136,7 @@ final class ApiTestLog
         $numbers = ['point_cost', 'points_delta', 'point_balance', 'stock', 'reserved_stock', 'per_member_quota', 'count', 'total', 'current_page', 'per_page', 'unread_count'];
         $booleans = ['is_active', 'ranking_eligible', 'read', 'checkin_reminder', 'mission_reminder'];
         $enums = ['status' => ['active', 'inactive', 'pending_verification', 'approved', 'rejected', 'issued', 'fulfilled', 'cancelled', 'reversed', 'expired', 'available', 'used', 'joined', 'submitted', 'under_review', 'delivered'],
-            'role' => ['member', 'operational_admin', 'super_admin'], 'reward_type' => ['voucher', 'discount', 'gift']];
+            'role' => ['member', 'operational_admin'], 'reward_type' => ['voucher', 'discount', 'gift']];
         if (is_array($value)) {
             $clean = [];
             foreach (array_slice($value, 0, 30, true) as $field => $child) {
