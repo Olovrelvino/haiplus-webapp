@@ -4,7 +4,10 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "test:fe": "node --test tests/Frontend/*.test.mjs",
+        "test:fe:browser": "node tests/Frontend/browser-check.mjs",
+        "check:fe": "node tests/Frontend/check-syntax.mjs"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",

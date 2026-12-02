@@ -1,0 +1,112 @@
+const messages = {
+    0: 'Koneksi gagal. Periksa jaringan lalu coba lagi.',
+    401: 'Sesi telah berakhir. Silakan masuk kembali.',
+    403: 'Akses tidak tersedia untuk akun ini.',
+    404: 'Data tidak tersedia.',
+    409: 'Data telah berubah atau tindakan sudah diproses. Muat ulang sebelum mencoba lagi.',
+    419: 'Sesi keamanan perlu diperbarui. Silakan coba lagi.',
+    422: 'Periksa kembali isian Anda.',
+    429: 'Terlalu banyak permintaan. Tunggu sebelum mencoba lagi.',
+    503: 'Layanan belum tersedia. Silakan coba lagi nanti.',
+};
+
+export class ApiError extends Error {
+    constructor(status, { errors = {}, retryAfter = null, committed = false } = {}) {
+        super(messages[status] ?? 'Permintaan gagal. Silakan coba lagi nanti.');
+        this.name = 'ApiError';
+        this.status = status;
+        this.errors = errors;
+        this.retryAfter = retryAfter;
+        this.committed = committed;
+    }
+}
+
+export function xsrfToken(cookie) {
+    const value = cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('XSRF-TOKEN='));
+    try {
+        return value ? decodeURIComponent(value.slice('XSRF-TOKEN='.length)) : null;
+    } catch {
+        return null;
+    }
+}
+
+export function createApiClient({ fetch: send = globalThis.fetch, cookie = () => document.cookie, onUnauthorized = () => {} } = {}) {
+    let csrfRequest;
+
+    async function transport(path, options) {
+        try {
+            return await send(`/api${path}`, {
+                ...options,
+                credentials: 'include',
+                cache: 'no-store',
+                redirect: 'error',
+                signal: options.signal
+                    ? AbortSignal.any([options.signal, AbortSignal.timeout(30000)])
+                    : AbortSignal.timeout(30000),
+            });
+        } catch (error) {
+            if (options.signal?.aborted) throw error;
+            throw new ApiError(0);
+        }
+    }
+
+    function csrf() {
+        csrfRequest ??= transport('/csrf-cookie', { headers: { Accept: 'application/json' } })
+            .then((response) => {
+                if (!response.ok) throw new ApiError(response.status, { retryAfter: response.headers.get('Retry-After') });
+                if (!xsrfToken(cookie())) throw new ApiError(419);
+            }).finally(() => { csrfRequest = null; });
+        return csrfRequest;
+    }
+
+    async function request(path, { method = 'GET', body, signal, responseType = 'json' } = {}) {
+        if (typeof path !== 'string' || !/^\/[a-z]/i.test(path) || /[\\#]|%2e|%2f|%5c/i.test(path) || !new URL(`/api${path}`, 'https://hai.invalid').pathname.startsWith('/api/')) {
+            throw new TypeError('API path must stay inside /api.');
+        }
+        method = method.toUpperCase();
+        const mutation = !['GET', 'HEAD'].includes(method);
+        if (mutation) await csrf();
+
+        async function attempt(retry) {
+            const headers = { Accept: 'application/json' };
+            if (mutation) headers['X-XSRF-TOKEN'] = xsrfToken(cookie());
+            const multipart = body instanceof FormData;
+            if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
+            const response = await transport(path, {
+                method, signal, headers,
+                body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
+            });
+            if (response.status === 419 && mutation && retry) {
+                // Laravel rejects CSRF before executing the mutation; retry only that rejection.
+                await csrf();
+                return attempt(false);
+            }
+            if (response.status === 401) onUnauthorized();
+            if (response.ok && responseType === 'blob') return response.blob();
+            let data = null;
+            if (response.status !== 204 && method !== 'HEAD') {
+                try {
+                    const raw = await response.text();
+                    data = raw === '' && response.status === 201 ? null : JSON.parse(raw);
+                } catch {
+                    if (response.ok) throw new ApiError(502, { committed: mutation });
+                }
+            }
+            if (!response.ok) {
+                throw new ApiError(response.status, {
+                    errors: response.status === 422 && data?.errors && typeof data.errors === 'object' ? data.errors : {},
+                    retryAfter: response.headers.get('Retry-After'),
+                });
+            }
+            if (mutation && ['/login', '/session', '/activation/session', '/activation/completion'].includes(path)) {
+                try { await csrf(); } catch {
+                    throw new ApiError(419, { committed: true });
+                }
+            }
+            return data;
+        }
+        return attempt(true);
+    }
+
+    return { request };
+}
