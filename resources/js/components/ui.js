@@ -9,7 +9,7 @@ export function el(tag, attributes = {}, ...children) {
 }
 
 export const button = (label, onClick, tone = 'primary') => el('button', { type: 'button', class: `button button--${tone}`, onClick }, label);
-export const routeLink = (label, path, className = 'button button--secondary') => el('a', { href: `#${path}`, class: className }, label);
+export const routeLink = (label, path, className = 'button button--secondary') => el('a', { href: path, class: className }, label);
 export const brand = (large = false) => el('span', { class: `brand${large ? ' brand--large' : ''}`, translate: 'no' }, 'HAI', el('span', { class: 'brand-plus' }, '+'));
 
 export function icon(name) {
@@ -20,6 +20,22 @@ export function icon(name) {
     use.setAttribute('href', `/images/hai-icons.svg#${name}`);
     svg.append(use);
     return svg;
+}
+
+export function passwordToggle(input) {
+    const toggle = button('', () => {
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        toggle.setAttribute('aria-label', visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+        toggle.setAttribute('aria-pressed', String(visible));
+        toggle.replaceChildren(icon(visible ? 'eye-off' : 'eye'));
+    }, 'text');
+    toggle.classList.add('password-toggle');
+    toggle.setAttribute('aria-label', 'Tampilkan kata sandi');
+    toggle.setAttribute('aria-controls', input.id);
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.append(icon('eye'));
+    return toggle;
 }
 
 export function dataState({ kind = 'empty', title, message, action } = {}) {

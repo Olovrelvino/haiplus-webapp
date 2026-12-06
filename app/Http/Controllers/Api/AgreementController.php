@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Support\AuditLog;
 use App\Support\PrivateMedia;
+use App\Support\SelfRegistration;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -52,6 +53,7 @@ class AgreementController extends Controller
         $request->validate(['accepted' => ['required', 'accepted'], 'document_version' => ['required', 'string', 'max:64']]);
         $member = $request->user()->accessibleMembership($membership);
         DB::transaction(function () use ($request, $member, $agreement): void {
+            ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
             $record = DB::table('agreements')->where('program_member_id', $member->id)->where('public_id', $agreement)->lockForUpdate()->first();
             abort_unless($record, 404);
             abort_unless($record->document_version === $request->input('document_version') && in_array($record->status, ['pending', 'accepted'], true), 409);
@@ -59,6 +61,7 @@ class AgreementController extends Controller
                 DB::table('agreements')->where('id', $record->id)->update(['status' => 'accepted', 'accepted_at' => now(), 'updated_at' => now()]);
                 AuditLog::record($request->user()->id, 'agreement.accepted', 'agreement', $record->id, 'Member accepted agreement.', [], ['version' => $record->document_version]);
             }
+            SelfRegistration::complete($member);
         }, 3);
 
         return response()->noContent();

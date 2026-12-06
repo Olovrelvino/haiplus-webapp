@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Support\AuditLog;
+use App\Support\MemberProgress;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,12 +17,14 @@ class MemberProgramController extends Controller
     public function index(Request $request): JsonResponse
     {
         $memberships = $request->user()->programMemberships()
-            ->select(['public_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at'])
+            ->select(['public_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at', 'self_registered_at'])
             ->with('program:id,public_id,name,duration_days,timezone')
             ->orderByDesc('id')->simplePaginate(25)
             ->through(fn (ProgramMember $member) => [
                 'id' => $member->public_id,
                 'program_id' => $member->program->public_id,
+                'onboarding_pending' => $member->self_registered_at !== null && $member->joined_at === null,
+                'self_registered' => $member->self_registered_at !== null,
                 'program' => ['id' => $member->program->public_id] + $member->program->only(['name', 'duration_days', 'timezone']),
             ] + $member->only(['status', 'start_date', 'end_date', 'joined_at']));
 
@@ -31,7 +34,7 @@ class MemberProgramController extends Controller
     public function home(Request $request, string $membership): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);
-        $timezone = $member->program->timezone;
+        $timezone = 'Asia/Jakarta';
         $today = CarbonImmutable::today($timezone);
         $date = $today->toDateString();
         $inPeriod = $date >= $member->start_date && $date <= $member->end_date;
@@ -67,6 +70,7 @@ class MemberProgramController extends Controller
             'day' => $inPeriod ? (int) CarbonImmutable::parse($member->start_date, $timezone)->diffInDays($today) + 1 : null,
             'streak' => $streak,
             'checkin_dates' => $checkins,
+            'checkin_progress' => MemberProgress::checkins($checkins),
             'mission_reminders' => $reminders,
             'wallet_balance' => (int) DB::table('point_transactions')->where('program_member_id', $member->id)->sum('points_delta'),
         ]], 200, ['Cache-Control' => 'no-store']);
@@ -86,9 +90,11 @@ class MemberProgramController extends Controller
         $member = $request->user()->accessibleMembership($membership);
         abort_unless(config('hai.checkins_enabled') === true, 503, 'The check-in policy is unavailable.');
 
-        return DB::transaction(function () use ($member): JsonResponse {
+        return DB::transaction(function () use ($request, $member): JsonResponse {
             $member = $member->newQuery()->accessible()->lockForUpdate()->findOrFail($member->id);
-            $date = CarbonImmutable::today($member->program->timezone)->toDateString();
+            $checkedAt = now();
+            $date = CarbonImmutable::instance($checkedAt)->setTimezone('Asia/Jakarta')->toDateString();
+            $request->validate(['checkin_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'in:'.$date]]);
             abort_unless($member->status === 'active' && $date >= $member->start_date && $date <= $member->end_date,
                 409, 'There is no active program day for check-in.');
 
@@ -99,7 +105,6 @@ class MemberProgramController extends Controller
                 return response()->json(['data' => $existing]);
             }
 
-            $checkedAt = now();
             $publicId = (string) Str::uuid();
             $id = $checkins->insertGetId([
                 'public_id' => $publicId,
@@ -133,6 +138,6 @@ class MemberProgramController extends Controller
             }
 
             return response()->json(['data' => ['id' => $publicId, 'checkin_date' => $date]], 201);
-        });
+        }, 3);
     }
 }

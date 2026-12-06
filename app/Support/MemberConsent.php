@@ -13,7 +13,7 @@ class MemberConsent
 
         abort_unless(filled($policy['version'] ?? null) && filled($policy['url'] ?? null), 503, 'This policy is unavailable.');
 
-        return $policy;
+        return $policy + ['document' => config("consent_documents.{$type}")];
     }
 
     public static function accepted(User $user, string $type, string $version): bool

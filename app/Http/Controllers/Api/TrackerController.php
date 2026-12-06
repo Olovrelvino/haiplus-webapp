@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -38,11 +39,16 @@ class TrackerController extends Controller
             'weight_kg' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999.99'],
         ]);
         $id = (string) Str::uuid();
-        TrackerAccess::write($member, $request->user(), fn () => DB::table('weight_entries')->insert($data + [
-            'public_id' => $id,
-            'program_member_id' => $member->id,
-            'created_at' => now(),
-        ]));
+        TrackerAccess::write($member, $request->user(), function () use ($member, $data, $id): void {
+            if (DB::table('weight_entries')->where('program_member_id', $member->id)->where('measured_on', $data['measured_on'])->exists()) {
+                throw ValidationException::withMessages(['measured_on' => 'Weight has already been recorded for this date.']);
+            }
+            DB::table('weight_entries')->insert($data + [
+                'public_id' => $id,
+                'program_member_id' => $member->id,
+                'created_at' => now(),
+            ]);
+        }, ['measured_on' => $data['measured_on']]);
 
         return response()->json(['data' => ['id' => $id] + $data], 201, ['Cache-Control' => 'no-store']);
     }
@@ -116,7 +122,7 @@ class TrackerController extends Controller
                 'captured_on' => $data['captured_on'],
                 'angle' => $data['angle'],
                 'uploaded_at' => now(),
-            ]));
+            ]), ['captured_on' => $data['captured_on']]);
         } catch (Throwable $exception) {
             $disk->delete($key);
 

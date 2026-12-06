@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'registration' => [
+        'program_id' => env('HAI_REGISTRATION_PROGRAM_ID'),
+        'start_date' => env('HAI_REGISTRATION_START_DATE'),
+        'end_date' => env('HAI_REGISTRATION_END_DATE'),
+    ],
     'tracker_retention_days' => env('HAI_TRACKER_RETENTION_DAYS', 180),
     'referral_retention_days' => env('HAI_REFERRAL_RETENTION_DAYS', 180),
     'checkins_enabled' => env('HAI_LOCAL_DAY_CHECKINS_ENABLED', false),
@@ -32,8 +37,8 @@ return [
             'mime_types' => env('HAI_PROGRESS_PHOTO_MIME_TYPES', ''),
         ],
         'submission' => [
-            'max_kb' => env('HAI_SUBMISSION_SCREENSHOT_MAX_KB'),
-            'mime_types' => env('HAI_SUBMISSION_SCREENSHOT_MIME_TYPES', ''),
+            'max_kb' => 5120,
+            'mime_types' => 'image/jpeg,image/png,image/webp',
         ],
     ],
 ];

@@ -44,7 +44,7 @@ class HaiMemberCoverageTest extends HaiApiTestCase
 
         $this->actingAs($user)->getJson($route)->assertOk()->assertExactJson(['data' => [
             'id' => $user->public_id, 'name' => $user->name, 'email' => $user->email,
-            'display_name' => null, 'phone' => null, 'instagram_handle' => null, 'tiktok_handle' => null,
+            'display_name' => null, 'phone' => null, 'gender' => null, 'instagram_handle' => null, 'tiktok_handle' => null,
         ]]);
         $this->patchJson($route, [
             'name' => str_repeat('a', 256), 'display_name' => str_repeat('a', 256),
@@ -56,10 +56,37 @@ class HaiMemberCoverageTest extends HaiApiTestCase
         $this->enableCsrf();
         $this->patchJson($route, ['name' => 'Should fail'])->assertStatus(419);
         $this->withSession(['_token' => 'profile-token'])->patchJson($route, [
-            'name' => 'KOL Fixture', 'display_name' => '', 'phone' => null, 'instagram_handle' => str_repeat('a', 64),
+            'name' => 'KOL Fixture', 'display_name' => '', 'instagram_handle' => str_repeat('a', 64),
         ], ['X-CSRF-TOKEN' => 'profile-token'])->assertOk()->assertJsonPath('data.display_name', null)
             ->assertJsonPath('data.phone', null)->assertJsonPath('data.instagram_handle', str_repeat('a', 64));
         $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'KOL Fixture', 'display_name' => null, 'phone' => null]);
+    }
+
+    public function test_profile_phone_and_gender_update_uses_own_account_and_canonical_unique_phone(): void
+    {
+        $owner = $this->member();
+        $peer = $this->member($owner->program);
+        $user = $owner->user;
+        $user->forceFill(['phone' => '+6281111111111', 'phone_e164' => '+6281111111111', 'phone_verified_at' => now()])->save();
+        $peer->user->forceFill(['phone' => '+6289876543210', 'phone_e164' => '+6289876543210'])->save();
+        $version = $user->auth_version;
+        $route = '/api/member/profile';
+        $this->actingAs($user)->patchJson($route, ['phone' => '0898-7654-3210'])->assertUnprocessable()
+            ->assertJsonValidationErrors('phone');
+        $this->patchJson($route, ['phone' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->patchJson($route, ['gender' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('gender');
+        $this->patchJson($route, ['name' => 'Updated Member', 'phone' => '0812-3456-7890', 'gender' => 'female',
+            'role' => 'operational_admin', 'status' => 'inactive', 'points' => 999, 'user_id' => $peer->user->public_id])
+            ->assertOk()->assertJsonPath('data.phone', '+6281234567890')->assertJsonPath('data.gender', 'female');
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'Updated Member', 'phone_e164' => '+6281234567890',
+            'phone_verified_at' => null, 'auth_version' => $version + 1, 'gender' => 'female', 'role' => 'member', 'status' => 'active']);
+        $this->assertDatabaseHas('users', ['id' => $peer->user_id, 'name' => $peer->user->name, 'phone_e164' => '+6289876543210']);
+        $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'female')->assertJsonPath('data.name', 'Updated Member');
+        $this->patchJson($route, ['phone' => '6281234567890', 'gender' => 'male'])->assertOk()
+            ->assertJsonPath('data.gender', 'male');
+        $this->assertSame($version + 1, $user->fresh()->auth_version);
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $user->id, 'entity_id' => $user->id,
+            'action' => 'account.profile_updated']);
     }
 
     public function test_consent_endpoints_handle_unconfigured_and_unknown_types_and_allow_reacceptance(): void
@@ -114,8 +141,9 @@ class HaiMemberCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.1.id', $invited->public_id)->assertJsonPath('data.1.status', 'invited')
             ->assertJsonPath('data.2.id', $own->public_id)->assertJsonPath('data.2.program.id', $own->program->public_id)
             ->assertJsonMissing(['id' => $peer->public_id]);
-        $this->assertEqualsCanonicalizing(['id', 'program_id', 'program', 'status', 'start_date', 'end_date', 'joined_at'],
+        $this->assertEqualsCanonicalizing(['id', 'program_id', 'program', 'status', 'start_date', 'end_date', 'joined_at', 'onboarding_pending', 'self_registered'],
             array_keys($response->json('data.0')));
+        $response->assertJsonPath('data.0.onboarding_pending', false)->assertJsonPath('data.0.self_registered', false);
     }
 
     public function test_checkin_refuses_foreign_membership_and_prestart_and_rolls_back_overlapping_rules(): void

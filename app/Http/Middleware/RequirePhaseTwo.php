@@ -10,7 +10,7 @@ class RequirePhaseTwo
 {
     public function handle(Request $request, Closure $next, string $domain): Response
     {
-        abort_unless(config('hai_phase2.pic_approved') === true
+        abort_unless(($domain === 'notifications' || config('hai_phase2.pic_approved') === true)
             && config("hai_phase2.{$domain}_enabled") === true, 503);
 
         $response = $next($request);

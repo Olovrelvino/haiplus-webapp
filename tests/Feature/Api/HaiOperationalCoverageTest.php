@@ -8,18 +8,15 @@ use Illuminate\Support\Str;
 
 class HaiOperationalCoverageTest extends HaiApiTestCase
 {
-    public function test_account_intake_requires_login_and_rolls_back_when_the_audit_fails(): void
+    public function test_retired_account_intake_cannot_create_accounts_as_guest_member_or_ops(): void
     {
         $route = '/api/admin/member-accounts';
         $data = ['name' => 'New KOL', 'email' => 'Mixed.Case@example.test', 'phone' => '081234567890'];
-        $this->postJson($route, $data)->assertUnauthorized();
-        $this->actingAs($this->admin())->postJson($route, $data)->assertCreated();
-        $this->postJson($route, $data)->assertConflict();
-        $this->assertSame(1, DB::table('users')->where('email', 'mixed.case@example.test')->count());
-        $this->denyAudit('member_account.created');
-        $this->postJson($route, ['name' => 'Rollback KOL', 'email' => 'rollback@example.test', 'phone' => '081234567891'])->assertInternalServerError();
-        $this->assertDatabaseMissing('users', ['email' => 'rollback@example.test']);
-        $this->assertDatabaseCount('audit_logs', 1);
+        $this->postJson($route, $data)->assertNotFound();
+        $this->actingAs($this->member()->user)->postJson($route, $data)->assertNotFound();
+        $this->actingAs($this->admin())->postJson($route, $data)->assertNotFound();
+        $this->assertDatabaseMissing('users', ['email' => 'mixed.case@example.test']);
+        $this->assertDatabaseEmpty('audit_logs');
     }
 
     public function test_admin_programs_and_enrollments_show_empty_and_paginate_in_database_order(): void
@@ -50,21 +47,21 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.0.id', $lastEnrollment->public_id)->assertJsonPath('next_page_url', null);
     }
 
-    public function test_account_intake_validates_and_stores_canonical_email_and_rejects_case_variants(): void
+    public function test_retired_account_intake_preserves_legacy_identity(): void
     {
         $route = '/api/admin/member-accounts';
         $legacy = User::factory()->create(['email' => 'Legacy.Case@example.test']);
         $this->actingAs($this->admin())->postJson($route, ['name' => 'First', 'email' => ' Different.Case@Example.TEST ', 'phone' => '081234567890'])
-            ->assertCreated()->assertJsonPath('data.email', 'different.case@example.test');
-        $this->postJson($route, ['name' => 'Second', 'email' => 'DIFFERENT.case@example.test', 'phone' => '081234567891'])->assertConflict();
-        $this->postJson($route, ['name' => 'Legacy duplicate', 'email' => 'legacy.case@example.test', 'phone' => '081234567891'])->assertConflict();
+            ->assertNotFound();
+        $this->postJson($route, ['name' => 'Second', 'email' => 'DIFFERENT.case@example.test', 'phone' => '081234567891'])->assertNotFound();
+        $this->postJson($route, ['name' => 'Legacy duplicate', 'email' => 'legacy.case@example.test', 'phone' => '081234567891'])->assertNotFound();
         $this->postJson($route, ['name' => 'International address', 'email' => 'josé@example.test'])
-            ->assertUnprocessable()->assertJsonValidationErrors('email');
+            ->assertNotFound();
 
-        $this->assertSame('different.case@example.test', DB::table('users')->where('name', 'First')->value('email'));
+        $this->assertDatabaseMissing('users', ['name' => 'First']);
         $this->assertSame('Legacy.Case@example.test', $legacy->fresh()->email);
-        $this->assertDatabaseCount('users', 3);
-        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseEmpty('audit_logs');
     }
 
     public function test_enrollment_creation_is_rolled_back_when_its_audit_fails(): void

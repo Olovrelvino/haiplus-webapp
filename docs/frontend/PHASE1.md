@@ -1,12 +1,69 @@
 # Slicing Phase 1 HAI+
 
+## Penyempurnaan Member KOL, 3 Desember 2026
+
+Status: frontend lokal siap ditinjau, verifikasi akhir Phase 1 belum lengkap. Permintaan terakhir pengguna membatasi pengujian tambahan; regresi yang sudah lulus tidak diulang.
+
+Acuan: FigCraft MCP membuka `design/hai-plus.figcraft` secara read-only, termasuk rendering frame Home 4884, Aktivitas 5025 dan Berat 5202; PRD PDF bagian 5.4.1 dan 7.10, PRD Phase 1 terbaru, API contract, serta DESIGN.md. Desktop sidebar dan max-width 1200px mengikuti instruksi pengguna terbaru yang menggantikan shell desktop 480px pada acuan lama. Mobile tetap satu kolom dengan bottom navigation lima menu; detail misi memakai CTA bawah sendiri.
+
+Skill: `design-taste-frontend/SKILL.md` memuat tasteskill 2.5.1; folder `taste-skill` terpisah tidak ditemukan pada pencarian lokal/plugin. `web-design-guidelines` memakai snapshot bundled. Antislop mode during dipilih pengguna; Ponytail full diterapkan. Identitas cream/terracotta/honey, font dan aset existing dipertahankan. ENERGY 1 / RHYTHM 2 / MOTION 1. Pola hero pemasaran, shader dan section satu layar dari tasteskill tidak ditambahkan ke aplikasi transaksi. Copy memakai bahasa Indonesia langsung, label tindakan spesifik, tanpa angka produksi buatan.
+
+Perubahan:
+
+- Shell Member memakai lebar cair pada tablet, sidebar mulai 1024px dan batas 1200px pada desktop. Home, Missions, Rewards, Profile dan ringkasan berat memakai grid sesuai konten. Auth tetap terpusat maksimal 480px.
+- Login: bantuan `Lupa kata sandi?` di bawah kanan password, tautan pendaftaran di bawah Masuk, toggle password bersama dengan ikon eye/eye-off dan state ARIA.
+- Pendaftaran: banner cohort dan keterangan tambahan HP/password dihapus; CTA `Buat Akun`, tautan login, input HP digit, batas BB/TB dan presisi dua desimal, whitelist payload, trim nama/email dan lowercase email. Validasi password 12 karakter, huruf besar/kecil/angka dan maksimum 72 byte tetap berlaku.
+- API mewajibkan dua consent berversi dan PRD mewajibkan persetujuan terpisah. Checkbox diganti dialog dua langkah dengan dua tindakan persetujuan eksplisit, URL serta versi dari API. Tidak ada persetujuan otomatis atau hidden checkbox. Batal/Escape menghapus pilihan sementara; request hanya dapat dikirim setelah kedua tindakan. Alur baru ini belum memiliki hasil E2E final.
+- Home: card check-in putih/terracotta, badge reward membaca kredit harian aktual dari wallet API dengan timezone program dan pagination. Tidak memakai fallback 10 poin. Jika transaksi tidak ditemukan, label hanya menyatakan check-in selesai; kegagalan API memiliki retry. Kalender mempertahankan angka tanggal, tanda check-in, hari ini dan terlewat beserta legenda.
+- Tracker: tiga tab memiliki ruang dan target yang utuh; tambah berat memakai flow grid, tanpa posisi absolut atau marker dropdown ganda. Catatan terakhir mendahului baseline. Riwayat aktivitas memisahkan ikon, informasi, durasi dan disclosure pengelolaan. Kalender memakai nama hari yang jelas dan status nonwarna.
+
+Hasil aktual:
+
+| Perintah | Hasil |
+|---|---|
+| `npm run build` setelah perubahan terakhir | PASS, 20 modules |
+| `npm run check:fe` | PASS sebelum perubahan kalender/pagination terakhir; build final juga berhasil memproses seluruh modul |
+| `npm run test:fe` setelah perubahan terakhir | 32 PASS, 0 FAIL, 0 SKIP |
+| `npm run test:fe:browser` | 51 pemeriksaan PASS, tanpa exception runtime; mencakup login, toggle/ikon, bantuan/Escape/fokus kembali, role guard, CRUD tracker, consent existing, check-in dan badge +10 dari fixture API, state/error/retry dan zoom teks 200% |
+| `php artisan test --filter=TestingDatabaseIsolationTest` | 1 PASS, 30 assertions; koneksi SQL SQLite memory |
+| `php artisan test` | 234 PASS, 0 FAIL, 0 SKIP, 3355 assertions; 113/113 pasangan method/template teramati, bukan seluruh branch |
+| `npm run test:fe:browser -- --visual before` | PASS, 45 pemeriksaan baseline |
+| `npm run test:fe:browser -- --visual after --member` | Belum PASS seluruh run. Screenshot login, registration, Home, Aktivitas, Berat, Foto dan Missions dibuat pada 360/375/390/768/1024/1440/1920px sebelum run berhenti pada assertion detail misi yang salah mengharuskan bottom nav. Assertion diperbaiki sesuai CTA detail; run tidak diulang. Rewards/Profile/detail belum selesai pada seluruh tujuh viewport |
+| `npm run test:fe:e2e` | Belum ada hasil final sesudah perubahan consent; pemanggilan terinterupsi pengguna |
+| `graphify update . --no-cluster` | PASS, 1567 nodes, 4047 raw edges |
+| `graphify cluster-only . --no-label` | PASS, 3925 edges, 99 communities; lokal tanpa LLM |
+
+Screenshot login, Home dan Berat pada 390px serta Home 1440px ditinjau langsung. Screenshot mendahului tambahan legenda dan pemindahan baseline terakhir. Artefak: `storage/app/testing/figcraft-refinement/before`, `after`, `member-ui-browser.log`, `member-ui-regression.log`, dan `member-ui-visual.log`. Browser memakai fixture sintetis dalam proses tes; tidak membuktikan UAT dengan akun/data development. Suite Laravel memakai isolasi existing. Regresi besar dan browser tidak diulang setelah perubahan kalender/pagination terakhir; unit test dan build final sudah dijalankan.
+
+Delivery gate Antislop untuk lingkup terverifikasi:
+
+- Hard Gate, bagian terverifikasi PASS: build final, 32 unit checks, 51 pemeriksaan browser sebelumnya, native controls/label/fokus, data API dan tidak ada aset/fakta produksi buatan. Keseluruhan gate belum dinyatakan PASS karena visual matrix dan E2E consent belum selesai.
+- Purpose-Gate PASS pada review source: gradient progress mengacu FigCraft; shadow check-in menonjolkan aksi harian; warna honey badge menyatakan kredit aktual; glyph sumber dipakai ulang dan eye-off memenuhi permintaan toggle; sidebar aktif memakai indikator bentuk serta warna.
+- Liveliness PASS pada screenshot yang ditinjau: progress terracotta sebagai fokus Home, ritme kalender/daftar/form, palet dan tipografi HAI+ konsisten.
+- Kontras terhitung: teks utama di peach 9,50:1; sekunder di canvas 6,76:1; primary di selected 6,60:1; putih di titik terang hero 6,37:1; peach di titik terang hero 4,62:1; approved 5,97:1; border kontrol di putih 3,86:1. Bukan klaim audit WCAG menyeluruh.
+- Craftsmanship dan web guidelines: perbaikan source menghapus tab negatif, kontrol tambah absolut dan overlay pengelolaan seluruh baris. Pemeriksaan browser membuktikan target 44px/nama kontrol/overflow pada state yang dijalankan. Pemeriksaan final seluruh state/viewport belum tuntas.
+- Finish gate tasteskill sudah di-arm; belum dijalankan sampai hasil akhir. Tidak diklaim `GATE: PASS`.
+
+Blocker: recovery/reset credential belum tersedia pada route/API dan dokumen implementasi. Tombol bantuan membuka penjelasan yang jujur dan dapat ditutup, tanpa form reset palsu, kontak buatan atau klaim pesan terkirim. Integrasi recovery memerlukan lingkup backend yang disetujui. Legal/PIC tetap perlu meninjau copy persetujuan dan policy nyata.
+
+File sesi ini: `resources/css/member.css`, `resources/js/components/ui.js`, `resources/js/layouts/shells.js`, `resources/js/pages/login.js`, `registration.js`, `member.js`, `tracker.js`, `public/images/hai-icons.svg`, `tests/Frontend/browser-check.mjs`, `registration.test.mjs`, `registration-e2e.mjs`, serta dokumen ini. Build dan graph lokal diperbarui. Working tree berisi perubahan lain dari sebelum sesi; backend, migration, database development dan aset FigCraft tidak diubah pada sesi ini. Tidak ada instalasi dependency, commit, push, merge atau deployment.
+
+Belum diperiksa: perangkat fisik/keyboard virtual nyata, pembaca layar, Web Vitals, UAT data nyata, dan penutupan gate visual/consent. Frontend dapat direview lokal; belum dinyatakan layak rilis Phase 1 sepenuhnya.
+
+Pembaruan P0 3 Desember 2026: Daftar Akun terbuka → akun active → Login → dashboard, tanpa tautan/approval akun baru. BB/TB privat menjadi baseline Tracker/Profile. Enrollment mengikuti konfigurasi server; tanpa cohort login tetap tersedia dengan empty state. Admin melihat seluruh akun, mengelola enrollment/operasional dan mempertahankan invitation legacy. Acuan: [PRD](../PRD_PHASE1.md), [laporan terbaru](../backend/OPEN_REGISTRATION_REPORT.md). Angka checkpoint berikut bersifat historis.
+
 ## Cakupan sebelum implementasi
+
+Lanjutan 3 Desember: dashboard Ops memakai agregasi server per program (`GET admin/programs/{id}/dashboard`), bukan menghitung halaman pertama. Empat KPI, tren check-in tujuh hari, misi jatuh tempo dan antrean review memakai data aktual. Tren menampilkan jumlah, bukan persentase/SLA contoh yang belum memiliki aturan bisnis. Struktur panel mengikuti frame FigCraft 3052; halaman lain mempertahankan slicing existing Home–Profile dan Admin 11–13.
+
+Enrollment suspended/rejected/invited menampilkan alasan akses belum tersedia tanpa memanggil endpoint program yang akan ditolak. Profile tetap tersedia sesuai hak akun; agreement/baseline tidak dimuat pada enrollment yang tidak accessible. Error jaringan/server tetap ditampilkan dengan retry dan tidak diubah menjadi data kosong. E2E memakai selector error aktual `.data-state--error` dan mendukung `--populated` untuk foto privat, empat detail misi, approval submission dan ledger dengan seed SQLite disposable.
 
 Sumber: PRD §4.1, §5.1–5.2, §7.1–7.6, §7.9–7.10; `docs/backend/API_CONTRACT.md` menggantikan ketentuan auth/role lama. Struktur controller diverifikasi setelah `graphify query` (hasil terpotong pada budget 1200; source dibaca langsung). Foundation Blade/Vite/Tailwind/JavaScript native dipakai ulang.
 
 | Halaman | Endpoint `/api` yang dibutuhkan | Cakupan |
 |---|---|---|
-| Login | POST login, GET me, DELETE session, GET csrf-cookie | Email/password; tanpa registrasi/reset/OTP |
+| Login | POST login, GET me, DELETE session, GET csrf-cookie | Email/password, Daftar Akun publik, toast/loading/error; tanpa reset/OTP |
+| Registrasi | GET registration/context, POST registration | Form wajib dan consent berversi, BB/TB, akun active lalu kembali Login; loading/error/retry/double-submit guard |
 | Activation | POST activation/session, GET activation/policies, GET activation/agreements, GET activation/agreements/{id}/download, POST activation/completion | Token fragment, grant, password, consent berversi, agreement pending, kembali login |
 | Member Home | GET member/programs, GET member/consents, GET member/programs/{id}/home, POST …/checkins | Periode, hari, streak, kalender, saldo, misi terdekat dari API |
 | Member Tracker | GET/POST …/weights, …/activities, …/photos; PATCH/DELETE …/{kind}/{id} | Privat; grafik dan riwayat, foto opsional, koreksi/hapus; signed download URL |
@@ -15,7 +72,7 @@ Sumber: PRD §4.1, §5.1–5.2, §7.1–7.6, §7.9–7.10; `docs/backend/API_CON
 | Member Profile | GET/PATCH member/profile, GET/POST/DELETE member/consents/{type}, GET …/agreements, GET …/agreements/{id}/download, POST …/{id}/acceptance | Identitas/sosial, riwayat program, consent/agreement; HP tidak diedit |
 | Member Privacy | GET/POST …/privacy-requests, GET …/privacy-requests/{id}/export | Export/penghapusan tracker sesuai kontrak, termasuk setelah withdrawal |
 | Admin Dashboard/Profile | GET admin/programs, admin/program-members, admin/mission-submissions, admin/programs/{id}/participation; GET me | Ringkasan berlabel cakupan; identitas Admin read-only |
-| Admin KOL Management | POST/PATCH admin/member-accounts, GET/POST/PATCH admin/program-members, PATCH …/approval, PATCH …/activation, POST …/transitions, POST/DELETE …/invitations, POST …/agreements | Intake, enrollment, approval/lifecycle, invitation sekali, PDF |
+| Admin KOL Management | GET admin/kol-accounts, PATCH admin/member-accounts/{id}, GET/POST/PATCH admin/program-members, PATCH …/approval, PATCH …/activation, POST …/transitions, POST/DELETE …/invitations, POST …/agreements | Semua akun KOL terlihat; akun baru tanpa approval; kontrol enrollment/periode dan invitation legacy tetap tersedia |
 | Admin Missions | GET/POST admin/missions, PUT admin/missions/{id}, POST …/{id}/assignments | Brief, tipe, deadline offset, evidence, assignment |
 | Admin Review | GET admin/mission-submissions, GET admin/mission-assignments/{id}, POST …/{id}/submissions/{id}/review, POST …/{id}/cancellation | Versi/bukti, keputusan beralasan, cancellation/reversal terkait |
 | Admin Participation/Reports | GET admin/programs/{id}/participation, GET …/participation/export, GET admin/program-members/{id}/checkins | Rekap non-kesehatan, CSV; hanya filter program tersedia |
@@ -28,7 +85,7 @@ Tidak ada endpoint profil Admin editable, statistik dashboard global, filter ren
 - Komponen, API client, auth store, shell dan seluruh design tokens Foundation dipakai ulang. Visual mengacu `DESIGN.md`, Home dan Admin Submission Review WEBP: panel progres terpusat, daftar misi, status berteks, tabel dan keputusan review. Tidak ada aset baru.
 - `/activation` disediakan sebagai entry HTML statis di `public/activation/index.html`; tidak menambah route/controller Laravel. Hosting perlu melayani direktori statis dengan index.html. Entry membaca manifest build existing, bukan hash aset hardcoded. Token segera dihapus dari address bar oleh aplikasi, tidak disimpan/ditulis log.
 - Pilihan program, halaman pagination, tab dan detail memakai parameter hash; ID selalu dari response dalam scope role. Tidak memakai localStorage untuk data program atau credential.
-- Semua request produksi memakai API origin yang sama. Fixture hanya digunakan oleh tes. Tidak ada perubahan backend, database, migration, kontrak atau `.env`.
+- Semua request produksi memakai API origin yang sama. Fixture hanya digunakan oleh tes. Checkpoint slicing FE sebelumnya tidak mengubah backend/migration; P0 self-registration kini menambah backend dan migration additive seperti laporan P0. `.env` tetap tidak diubah.
 
 ## Validasi dan batasan
 

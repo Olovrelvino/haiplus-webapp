@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Models\User;
 use App\Support\AccountActivation;
+use App\Support\AutomaticMissionAssignment;
 use App\Support\AuditLog;
 use App\Support\MemberConsent;
+use App\Support\PasswordPolicy;
 use App\Support\PointRules;
 use App\Support\PrivateMedia;
 use App\Support\PublicId;
@@ -15,7 +17,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rules\Password;
 
 class ActivationController extends Controller
 {
@@ -81,17 +82,13 @@ class ActivationController extends Controller
     public function complete(Request $request)
     {
         $grant = $this->grant($request);
-        $data = $request->validate(['password' => ['bail', 'required', 'string', 'max:72', 'confirmed', Password::min(12)->mixedCase()->numbers(),
-            function ($attribute, $value, $fail): void {
-                if (strlen($value) > 72) {
-                    $fail('The password must not exceed 72 bytes.');
-                }
-            }],
+        $data = $request->validate(['password' => PasswordPolicy::rules(),
+            'password_confirmation' => ['bail', 'required', 'string', 'same:password'],
             'name' => ['required', 'string', 'max:255'],
             'display_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'consents' => ['required', 'array:program_terms,progress_data,leaderboard_display'],
             'consents.program_terms' => ['required', 'string', 'max:255'], 'consents.*' => ['string', 'max:255'],
-            'agreements' => ['sometimes', 'array', 'max:50'], 'agreements.*' => ['string', 'max:64']]);
+            'agreements' => ['sometimes', 'array', 'max:50'], 'agreements.*' => ['string', 'max:64']], PasswordPolicy::messages());
         foreach (array_keys($data['agreements'] ?? []) as $id) {
             abort_unless(is_string($id) && preg_match('/\A'.PublicId::PATTERN.'\z/', $id), 422);
         }
@@ -122,6 +119,7 @@ class ActivationController extends Controller
                 'onboarded_at' => now(), 'status' => 'active', 'password' => $data['password'],
                 'remember_token' => null, 'auth_version' => $user->auth_version + 1])->save();
             $member->forceFill(['status' => 'active', 'joined_at' => now()])->save();
+            AutomaticMissionAssignment::forMember($member, $user->id);
             PointRules::credit($member->id, PointRules::snapshot('onboarding'), 'onboarding:user:'.$user->id,
                 CarbonImmutable::today($member->program->timezone)->toDateString(), $user->id);
             DB::table('sessions')->where('user_id', $user->id)->delete();

@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Support\AuditLog;
+use App\Support\AutomaticMissionAssignment;
 use App\Support\InAppNotification;
 use App\Support\PointRules;
 use App\Support\PrivateMedia;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -26,8 +28,10 @@ class MissionSubmissionController extends Controller
     public function memberIndex(Request $request, string $membership): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);
+        $pagination = $request->validate(['page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'between:1,50']]);
         $assignments = $this->assignments()->where('a.program_member_id', $member->id)
-            ->orderBy('a.due_at')->orderBy('a.id')->simplePaginate(25)
+            ->orderBy('a.due_at')->orderBy('a.id')->simplePaginate($pagination['per_page'] ?? 20)->withQueryString()
             ->through(fn (object $record) => $this->assignmentData($record));
 
         return response()->json($assignments, 200, ['Cache-Control' => 'no-store']);
@@ -37,60 +41,79 @@ class MissionSubmissionController extends Controller
     {
         $member = $request->user()->accessibleMembership($membership);
 
-        return $this->show($assignment, $member);
+        return $this->show($request, $assignment, $member);
     }
 
-    public function adminIndex(): JsonResponse
+    public function adminIndex(Request $request): JsonResponse
     {
-        $assignments = $this->assignments()->where('a.status', 'submitted')
-            ->orderBy('a.due_at')->orderBy('a.id')->simplePaginate(25)
-            ->through(fn (object $record) => $this->assignmentData($record));
+        $filters = $request->validate([
+            'status' => ['sometimes', 'required', 'in:submitted,approved,rejected'],
+            'type' => ['sometimes', 'required', 'in:reels,instagram_story,tiktok'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'between:1,50'],
+        ]);
+        $assignments = $this->assignments(summary: true)->where('a.status', $filters['status'] ?? 'submitted')
+            ->when(isset($filters['type']), fn (Builder $query) => $query->whereIn('m.type',
+                $filters['type'] === 'instagram_story' ? ['story', 'instagram_story'] : [$filters['type']]))
+            ->join('mission_submissions as latest', function (JoinClause $join): void {
+                $join->on('latest.mission_assignment_id', '=', 'a.id')
+                    ->where('latest.version', '=', DB::table('mission_submissions as versions')->selectRaw('MAX(versions.version)')
+                        ->whereColumn('versions.mission_assignment_id', 'a.id'));
+            })
+            ->addSelect('latest.version as submission_version', 'latest.submitted_at')
+            ->orderBy('a.due_at')->orderBy('a.id')->simplePaginate($filters['per_page'] ?? 20)->withQueryString()
+            ->through(fn (object $record) => ['id' => $record->public_id, 'member_name' => $record->member_name,
+                'title' => $record->title, 'type' => $record->type, 'status' => $record->status, 'due_at' => $record->due_at,
+                'submission_version' => (int) $record->submission_version, 'submitted_at' => $record->submitted_at]);
 
         return response()->json($assignments, 200, ['Cache-Control' => 'no-store']);
     }
 
-    public function adminShow(string $assignment): JsonResponse
+    public function adminShow(Request $request, string $assignment): JsonResponse
     {
-        return $this->show($assignment, null);
+        return $this->show($request, $assignment, null);
     }
 
     public function store(Request $request, string $membership, string $assignment): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);
-        $key = null;
+        $assets = [];
         $disk = Storage::disk('local');
 
         try {
-            return DB::transaction(function () use ($request, $assignment, $member, $disk, &$key): JsonResponse {
+            $record = $this->assignments($member->id)->where('a.public_id', $assignment)->first();
+            $evidence = $this->submissionEvidence($member, $record);
+            $multiple = is_array($request->file('screenshot')) || is_array($request->input('screenshot'));
+            $required = in_array($evidence['mode'], ['screenshot', 'both'], true) ? 'required' : 'nullable';
+            $rules = [
+                'content_url' => [in_array($evidence['mode'], ['link', 'both'], true) ? 'required' : 'nullable', 'url:http,https', 'max:2048'],
+                'screenshot' => [$required, ...($multiple ? ['array', 'min:1', 'max:'.PrivateMedia::SCREENSHOT_MAX_FILES] : PrivateMedia::validationRules('submission'))],
+            ];
+            if ($multiple) $rules['screenshot.*'] = ['required', ...PrivateMedia::validationRules('submission')];
+            $data = $request->validate($rules, [
+                'screenshot.required' => 'Unggah minimal satu screenshot.',
+                'screenshot.uploaded' => 'Screenshot gagal diunggah. Periksa ukuran file dan coba kembali.',
+                'screenshot.*.uploaded' => 'Screenshot gagal diunggah. Periksa ukuran file dan coba kembali.',
+                'screenshot.array' => 'Pilih screenshot yang valid.',
+                'screenshot.max' => $multiple ? 'Maksimal 3 screenshot per submission.' : 'Ukuran screenshot maksimal 5 MB.',
+                'screenshot.*.max' => 'Ukuran setiap screenshot maksimal 5 MB.',
+                'screenshot.mimetypes' => 'Screenshot harus berupa JPG, JPEG, PNG, atau WebP.',
+                'screenshot.*.mimetypes' => 'Screenshot harus berupa JPG, JPEG, PNG, atau WebP.',
+                'screenshot.image' => 'File screenshot bukan gambar yang valid.',
+                'screenshot.*.image' => 'File screenshot bukan gambar yang valid.',
+            ]);
+            $screenshots = isset($data['screenshot']) ? ($multiple ? $data['screenshot'] : [$data['screenshot']]) : [];
+            if ($evidence['mode'] === 'either' && empty($data['content_url']) && $screenshots === []) {
+                throw ValidationException::withMessages(['content_url' => ['Masukkan link konten atau unggah screenshot.']]);
+            }
+            foreach ($screenshots as $index => $screenshot) {
+                $assets[] = PrivateMedia::storeScreenshot($screenshot, $multiple ? 'screenshot.'.$index : 'screenshot');
+            }
+            return DB::transaction(function () use ($request, $assignment, $member, $data, $assets, $evidence): JsonResponse {
                 $member = ProgramMember::query()->whereKey($member->id)->accessible()->lockForUpdate()->firstOrFail();
                 $record = $this->assignments($member->id)->where('a.public_id', $assignment)->lockForUpdate()->first();
-                abort_if($record === null, 404);
-                abort_unless($member->status === 'active' && in_array($record->status, ['to_do', 'revision'], true),
-                    409, 'The assignment does not accept a submission.');
-
-                $evidence = json_decode($record->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR);
-                $lateKey = $record->status === 'revision' ? 'late_revision_allowed' : 'late_submission_allowed';
-                abort_unless(is_bool($evidence[$lateKey] ?? null)
-                    && in_array($evidence['mode'] ?? null, ['link', 'screenshot', 'both', 'either', 'none'], true),
-                    503, 'The mission evidence policy is unavailable.');
-                abort_if(CarbonImmutable::parse($record->due_at, 'UTC')->isPast() && ! $evidence[$lateKey],
-                    409, 'The submission deadline has passed.');
-
-                $data = $request->validate([
-                    'content_url' => [in_array($evidence['mode'], ['link', 'both'], true) ? 'required' : 'nullable', 'url:http,https', 'max:2048'],
-                    'screenshot' => [in_array($evidence['mode'], ['screenshot', 'both'], true) ? 'required' : 'nullable', 'file'],
-                ]);
-                $screenshot = $data['screenshot'] ?? null;
-
-                if ($evidence['mode'] === 'either' && empty($data['content_url']) && $screenshot === null) {
-                    throw ValidationException::withMessages(['content_url' => ['A link or screenshot is required.']]);
-                }
-
-                if ($screenshot !== null) {
-                    $request->validate(['screenshot' => PrivateMedia::validationRules('submission')]);
-                    $key = $disk->putFile('mission-evidence', $screenshot);
-                    abort_if($key === false, 503, 'The screenshot could not be stored.');
-                }
+                abort_unless($this->submissionEvidence($member, $record) === $evidence, 409,
+                    'Mission evidence requirements changed. Reload before submitting.');
 
                 $submissions = DB::table('mission_submissions')->where('mission_assignment_id', $record->id);
                 $version = (int) $submissions->max('version') + 1;
@@ -104,13 +127,10 @@ class MissionSubmissionController extends Controller
                     'submitted_at' => now(),
                 ]);
 
-                if ($screenshot !== null) {
-                    DB::table('submission_assets')->insert([
+                foreach ($assets as $asset) {
+                    DB::table('submission_assets')->insert($asset + [
                         'submission_id' => $id,
                         'asset_type' => 'screenshot',
-                        'private_file_key' => $key,
-                        'mime_type' => $screenshot->getMimeType(),
-                        'size_bytes' => $screenshot->getSize(),
                     ]);
                 }
 
@@ -121,12 +141,26 @@ class MissionSubmissionController extends Controller
                 return response()->json(['data' => ['id' => $publicId, 'version' => $version, 'status' => 'submitted']], 201);
             });
         } catch (Throwable $exception) {
-            if (is_string($key)) {
-                $disk->delete($key);
-            }
+            if ($assets !== []) $disk->delete(array_column($assets, 'private_file_key'));
 
             throw $exception;
         }
+    }
+
+    private function submissionEvidence(ProgramMember $member, ?object $record): array
+    {
+        abort_if($record === null, 404);
+        abort_unless($member->status === 'active' && in_array($record->status, ['to_do', 'revision'], true),
+            409, 'The assignment does not accept a submission.');
+        $evidence = json_decode($record->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR);
+        $lateKey = $record->status === 'revision' ? 'late_revision_allowed' : 'late_submission_allowed';
+        abort_unless(is_bool($evidence[$lateKey] ?? null)
+            && in_array($evidence['mode'] ?? null, ['link', 'screenshot', 'both', 'either', 'none'], true),
+            503, 'The mission evidence policy is unavailable.');
+        abort_if(CarbonImmutable::parse($record->due_at, 'UTC')->isPast() && ! $evidence[$lateKey],
+            409, 'The submission deadline has passed.');
+
+        return $evidence;
     }
 
     public function review(Request $request, string $assignment, string $submission): Response
@@ -169,6 +203,8 @@ class MissionSubmissionController extends Controller
                 }
                 PointRules::credit($record->program_member_id, $snapshot, 'mission-approved:'.$record->id,
                     CarbonImmutable::today($record->timezone)->toDateString(), $actor);
+                DB::table('mission_assignments')->where('id', $record->id)
+                    ->update(['point_snapshot_json' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
             }
 
             if ($record->point_event === null && $decision === 'approved' && $points > 0) {
@@ -203,8 +239,13 @@ class MissionSubmissionController extends Controller
             ]);
             AuditLog::record($actor, "mission_submission.{$decision}", 'mission_submission', $selected->id, $data['comment'],
                 ['status' => 'submitted'], ['status' => $decision]);
-            InAppNotification::send($record->program_member_id, 'mission_status', 'mission:'.$selected->public_id.':'.$decision,
-                ['resource_id' => $record->public_id, 'status' => $decision]);
+            if (in_array($decision, ['approved', 'revision', 'rejected'], true)) {
+                InAppNotification::send($record->program_member_id, 'mission_status', 'mission:'.$selected->public_id.':'.$decision,
+                    ['resource_id' => $record->public_id, 'status' => $decision]);
+            }
+            if ($decision === 'approved') {
+                AutomaticMissionAssignment::forMember($member, $actor, $lookup->mission_id);
+            }
         });
 
         return response()->noContent();
@@ -222,33 +263,46 @@ class MissionSubmissionController extends Controller
         return $this->download($assignment, $asset, null);
     }
 
-    private function assignments(?int $membership = null): Builder
+    private function assignments(?int $membership = null, bool $summary = false): Builder
     {
-        return DB::table('mission_assignments as a')->join('missions as m', 'm.id', '=', 'a.mission_id')
+        $query = DB::table('mission_assignments as a')->join('missions as m', 'm.id', '=', 'a.mission_id')
             ->join('program_members as pm', 'pm.id', '=', 'a.program_member_id')
+            ->join('users as u', 'u.id', '=', 'pm.user_id')
             ->join('programs as p', 'p.id', '=', 'm.program_id')
             ->whereColumn('pm.program_id', 'm.program_id')
             ->whereIn('m.status', ['published', 'archived'])
-            ->when($membership !== null, fn (Builder $query) => $query->where('a.program_member_id', $membership))
-            ->select(['a.id', 'a.public_id', 'a.program_member_id', 'a.status', 'a.assigned_at', 'a.due_at',
+            ->when($membership !== null, fn (Builder $query) => $query->where('a.program_member_id', $membership));
+        if ($summary) {
+            return $query->select(['a.public_id', 'a.status', 'a.due_at', 'u.name as member_name', 'm.title', 'm.type']);
+        }
+        $query->select(['a.id', 'a.public_id', 'a.program_member_id', 'a.status', 'a.assigned_at', 'a.due_at',
                 'pm.public_id as member_public_id', 'm.public_id as mission_public_id', 'p.public_id as program_public_id',
-                'p.timezone', 'm.title', 'm.brief', 'm.type', 'm.point_value', 'm.evidence_requirements_json',
+                'u.name as member_name', 'p.timezone', 'm.title', 'm.brief', 'm.type', 'm.point_value', 'm.evidence_requirements_json',
                 'm.point_event', 'm.parent_mission_id', 'a.point_snapshot_json']);
+
+        return PointRules::withMissionPoints($query, 'm');
     }
 
-    private function show(string $assignment, ?ProgramMember $membership): JsonResponse
+    private function show(Request $request, string $assignment, ?ProgramMember $membership): JsonResponse
     {
+        $pagination = $request->validate(['history_page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'between:1,50']]);
         $record = $this->assignments($membership?->id)->where('a.public_id', $assignment)->first();
         abort_if($record === null, 404);
-        $versions = DB::table('mission_submissions')->where('mission_assignment_id', $record->id)->orderByDesc('version')
-            ->get(['id', 'public_id', 'version', 'content_url', 'status', 'submitted_at']);
-        $versionIds = $versions->pluck('id')->all();
+        $query = DB::table('mission_submissions')->where('mission_assignment_id', $record->id)->orderByDesc('version');
+        $columns = ['id', 'public_id', 'version', 'content_url', 'status', 'submitted_at'];
+        $history = (clone $query)->simplePaginate($pagination['per_page'] ?? 20, $columns, 'history_page')->withQueryString();
+        $versions = collect($history->items());
+        $latest = $history->currentPage() === 1 ? $versions->first() : (clone $query)->first($columns);
+        $loaded = $versions->keyBy('id');
+        if ($latest) $loaded->put($latest->id, $latest);
+        $versionIds = $loaded->keys()->all();
         $reviews = DB::table('submission_reviews')->whereIn('submission_id', $versionIds)
             ->orderBy('id')->get(['submission_id', 'decision', 'comment', 'reviewed_at'])->groupBy('submission_id');
         $assets = DB::table('submission_assets')->whereIn('submission_id', $versionIds)
             ->orderBy('id')->get(['public_id', 'submission_id', 'asset_type'])->groupBy('submission_id');
 
-        foreach ($versions as $version) {
+        foreach ($loaded as $version) {
             $internalId = $version->id;
             $version->id = $version->public_id;
             unset($version->public_id);
@@ -265,15 +319,16 @@ class MissionSubmissionController extends Controller
         }
 
         $record->submissions = $versions;
+        $record->latest_submission = $latest;
+        $record->submission_history = ['current_page' => $history->currentPage(), 'per_page' => $history->perPage(),
+            'next_page_url' => $history->nextPageUrl(), 'prev_page_url' => $history->previousPageUrl()];
 
-        return response()->json(['data' => $this->assignmentData($record)], 200, ['Cache-Control' => 'no-store']);
+        return response()->json(['data' => $this->assignmentData($record, $membership === null)], 200, ['Cache-Control' => 'no-store']);
     }
 
-    private function assignmentData(object $record): array
+    private function assignmentData(object $record, bool $includeMember = false): array
     {
-        if ($record->point_snapshot_json !== null) {
-            $record->point_value = (int) json_decode($record->point_snapshot_json, true, flags: JSON_THROW_ON_ERROR)['points'];
-        }
+        $record->point_value = PointRules::missionPoints($record);
 
         return [
             'id' => $record->public_id,
@@ -283,8 +338,9 @@ class MissionSubmissionController extends Controller
             'evidence' => json_decode($record->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR),
             'overdue' => in_array($record->status, ['to_do', 'revision'], true)
                 && CarbonImmutable::parse($record->due_at, 'UTC')->isPast(),
-        ] + array_intersect_key((array) $record, array_flip(['status', 'assigned_at', 'due_at', 'title', 'brief',
-            'type', 'point_value', 'submissions']));
+        ] + ($includeMember ? ['member_name' => $record->member_name] : [])
+            + array_intersect_key((array) $record, array_flip(['status', 'assigned_at', 'due_at', 'title', 'brief',
+                'type', 'point_value', 'submissions', 'latest_submission', 'submission_history', 'submission_version', 'submitted_at']));
     }
 
     private function download(string $assignment, string $asset, ?int $membership): StreamedResponse

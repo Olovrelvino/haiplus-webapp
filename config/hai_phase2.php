@@ -6,7 +6,7 @@ return [
     'redemptions_enabled' => env('HAI_PHASE2_REDEMPTIONS_ENABLED', false),
     'vouchers_enabled' => env('HAI_PHASE2_VOUCHERS_ENABLED', false),
     'referrals_enabled' => env('HAI_PHASE2_REFERRALS_ENABLED', false),
-    'notifications_enabled' => env('HAI_PHASE2_NOTIFICATIONS_ENABLED', false),
+    'notifications_enabled' => env('HAI_PHASE2_NOTIFICATIONS_ENABLED', true),
     'approval_required' => env('HAI_PHASE2_APPROVAL_REQUIRED', true),
     'claim_ttl_hours' => env('HAI_PHASE2_CLAIM_TTL_HOURS', 24),
     'refund_expired' => env('HAI_PHASE2_REFUND_EXPIRED', false),

@@ -13,7 +13,7 @@ class InAppNotification
 
     public static function send(int $memberId, string $event, string $key, array $payload): void
     {
-        if (config('hai_phase2.pic_approved') !== true || config('hai_phase2.notifications_enabled') !== true) {
+        if (config('hai_phase2.notifications_enabled') !== true) {
             return;
         }
         abort_unless(in_array($event, self::EVENTS, true)
@@ -66,7 +66,7 @@ class InAppNotification
             $valid = match ($field) {
                 'resource_id' => preg_match('/\A'.PublicId::PATTERN.'\z/', $value),
                 'status' => in_array($value, ['pending_verification', 'issued', 'rejected', 'cancelled', 'reversed',
-                    'fulfilled', 'expired', 'submitted', 'under_review', 'approved', 'joined', 'revision'], true),
+                    'fulfilled', 'expired', 'submitted', 'under_review', 'approved', 'joined', 'revision', 'published'], true),
                 'date' => preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $value),
                 'due_at' => preg_match('/\A\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]{8,30}\z/', $value),
             };

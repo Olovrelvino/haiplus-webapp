@@ -36,6 +36,7 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /graphify-out/
+/.taste-skill/
 *.sqlite
 *.sqlite-*
 *.db

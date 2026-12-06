@@ -1,198 +1,870 @@
-import { el, button, icon, dataState } from '../components/ui.js';
+import { el, button, icon, passwordToggle } from '../components/ui.js';
+import { navigate, replaceRoute } from '../routing/history.js';
 import { inputField, checkField, mutationForm, reasonField, disclosure } from '../components/forms.js';
 import { section, facts, status, number, date, remotePanel, collection, hashLink, downloadButton, table, uuidPattern, empty } from '../components/data.js';
 import { missionDetail } from './missions.js';
+import { showToast } from '../components/toast.js';
 import { walletPanel, leaderboardPanel } from './points.js';
+import { avatar } from '../layouts/shells.js';
+import { adminBackNavigation } from '../components/admin-back.js';
+import { bindPasswordValidation, passwordError, passwordHint } from '../auth/password-policy.js';
 
-const eventTypes = ['onboarding', 'daily_checkin', 'weekly_reflection', 'healthy_habit_challenge', 'instagram_story', 'instagram_reels_tiktok', 'content_insights'];
-const missionTypes = eventTypes.filter((type) => !['onboarding', 'daily_checkin'].includes(type));
+const eventTypes = ['onboarding', 'daily_checkin', 'weekly_reflection', 'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'content_insights', 'referral_bonus'];
 const transitions = { invited: ['approved', 'rejected'], approved: ['suspended', 'rejected'], active: ['suspended', 'completed'], suspended: ['active', 'rejected'] };
 
-function enrollmentForm(context, userId = '') {
-    const { api, selected, signal, refresh } = context;
-    return mutationForm({ api, path: '/admin/program-members', signal, label: 'Buat enrollment', fields: [
-        inputField('user_id', 'ID publik akun Member', { value: userId, pattern: uuidPattern.source }),
-        inputField('start_date', 'Tanggal mulai', { type: 'date' }), inputField('end_date', 'Tanggal selesai', { type: 'date', help: `Periode harus sesuai durasi ${selected.duration_days} hari program ${selected.name}.` }),
-    ], body: (values) => ({ ...values, program_id: selected.id }), onSuccess: refresh });
+function socialAccount(label, glyph, handle, available, host) {
+    const username = typeof handle === 'string' ? handle.trim().replace(/^@/, '') : '';
+    const valid = /^[A-Za-z0-9._]{1,30}$/.test(username) && !username.includes('..') && !username.endsWith('.') && (host !== 'tiktok.com' || username.length <= 24);
+    return el('div', { class: 'kol-social-row' }, icon(glyph), el('span', {}, label),
+        available && valid ? el('a', { href: `https://${host}/${host === 'tiktok.com' ? '@' : ''}${encodeURIComponent(username)}`, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer' }, `@${username}`)
+            : el('span', { class: 'unavailable-value' }, available ? username ? `@${username}` : 'Belum ditambahkan' : 'Belum tersedia dari API'));
 }
 
-function intake(context) {
-    const { api, selected, signal } = context;
-    const next = el('div', { class: 'stack', 'aria-live': 'polite' });
-    const node = disclosure('Intake akun Member baru', el('p', {}, 'Akun baru inactive. Lanjutkan enrollment, approval, unggah agreement bila ada, lalu buat invitation untuk dikirim manual.'),
-        mutationForm({ api, path: '/admin/member-accounts', signal, label: 'Buat akun inactive', fields: [
-            inputField('name', 'Nama lengkap', { maxlength: 255 }), inputField('email', 'Email', { type: 'email', maxlength: 255, spellcheck: 'false' }), inputField('phone', 'Nomor HP', { type: 'tel', maxlength: 32, help: 'Nomor unik untuk intake; normalisasi tidak berarti verifikasi HP.' }),
-        ], onSuccess: ({ data }, form) => {
-            form.querySelector('[type=submit]').dataset.committed = 'true';
-            next.replaceChildren(section('Lanjutkan enrollment', facts([['Akun', data.name], ['ID publik akun', data.id]]), el('p', {}, `Simpan ID publik ini bila enrollment belum selesai. Program tujuan: ${selected.name}.`), enrollmentForm(context, data.id)));
-        } }), next,
-    );
-    const summary = node.querySelector('summary');
-    summary.setAttribute('aria-label','Intake akun Member baru'); summary.textContent = 'Undang KOL';
-    return node;
+function kolProgramDay(member) {
+    const progress = member.progress;
+    if (!progress || progress.program_day === null) return 'Belum tersedia';
+    if (progress.state === 'pending_activation') return 'Menunggu aktivasi';
+    if (progress.state === 'not_started') return 'Belum dimulai';
+    return `${number(progress.program_day)}/${number(progress.total_days)} hari`;
 }
 
-function invitationForm(context, member) {
-    const { api, signal } = context;
-    const output = el('div', { class: 'stack', 'aria-live': 'polite' });
-    return disclosure('Invitation manual',
-        el('p', {}, 'Link hanya diberikan sekali. Undangan baru mencabut semua undangan dan grant lama akun. Kirim hanya kepada penerima yang benar melalui proses operasional terpercaya.'),
-        mutationForm({ api, path: `/admin/program-members/${member.id}/invitations`, signal, fields: [reasonField()], label: 'Terbitkan invitation baru', confirm: 'Terbitkan undangan baru dan cabut seluruh undangan/grant sebelumnya untuk akun ini?',
-            onSuccess: ({ data }) => {
-                const field = inputField('invitation_url', 'Link invitation (sekali tampil)', { type: 'textarea', value: data.invitation_url, readonly: true, required: false });
-                const copied = el('p', { role: 'status' });
-                output.replaceChildren(field.node, el('p', {}, `Status ${data.status} · Kedaluwarsa ${date(data.expires_at, member.program.timezone, true)}`),
-                    button('Salin link untuk pengiriman manual', async () => { try { await navigator.clipboard.writeText(field.input.value); copied.textContent = 'Link disalin. Kirim hanya ke penerima undangan.'; } catch { field.input.focus(); field.input.select(); copied.textContent = 'Salin link yang dipilih secara manual.'; } }, 'secondary'),
-                    button('Sembunyikan link', () => output.replaceChildren(), 'secondary'), copied);
-            } }), output,
-        mutationForm({ api, path: `/admin/program-members/${member.id}/invitations`, method: 'DELETE', signal, fields: [reasonField()], label: 'Cabut invitation outstanding', confirm: 'Cabut seluruh invitation outstanding dan grant aktivasi akun ini?', onSuccess: () => output.replaceChildren(el('p', { role: 'status' }, 'Invitation dan grant outstanding dicabut.')) }),
-    );
+function kolCheckinProgress(member) {
+    const percentage = member.progress?.checkins?.percentage;
+    return percentage == null ? el('span', { class: 'unavailable-value' }, 'Belum tersedia') : `${number(percentage)}%`;
+}
+
+function kolMissionProgress(member) {
+    const missions = member.progress?.missions;
+    if (!missions) return el('span', { class: 'unavailable-value' }, 'Belum tersedia');
+    return el('div', { class: 'kol-progress' }, el('strong', { 'aria-label': `${number(missions.completed)} dari ${number(missions.total)} assignment disetujui` }, `${number(missions.completed)}/${number(missions.total)}`),
+        el('small', {}, missions.total === 0 ? 'Belum ada assignment' : 'Approved / assignment'));
 }
 
 function memberOperations(context, member, reload) {
-    const { api, signal, params } = context;
+    const { api, signal } = context;
     const base = `/admin/program-members/${member.id}`;
-    return el('div', { class: 'stack' }, facts([['ID enrollment', member.id], ['ID akun', member.user_id], ['Program', member.program.name], ['Periode', `${date(member.start_date)} – ${date(member.end_date)}`]]),
-        disclosure('Koreksi akun', mutationForm({ api, path: `/admin/member-accounts/${member.user_id}`, method: 'PATCH', signal, fields: [inputField('name', 'Nama lengkap', { value: member.user.name, maxlength: 255 }), inputField('phone', 'HP intake baru (opsional)', { type: 'tel', required: false, maxlength: 32, help: 'Hanya sebelum onboarding/verifikasi. Mengubah HP mencabut invitation dan grant lama.' }), reasonField()],
-            body: ({ phone, ...values }) => ({ ...values, ...(phone ? { phone } : {}) }), label: 'Simpan koreksi akun', confirm: 'Simpan koreksi akun? Bila HP diubah, invitation dan grant lama dicabut.', onSuccess: reload })),
-        ['invited', 'approved'].includes(member.status) ? disclosure('Edit periode sebelum joined', mutationForm({ api, path: base, method: 'PATCH', signal, fields: [inputField('start_date', 'Tanggal mulai', { type: 'date', value: member.start_date }), inputField('end_date', 'Tanggal selesai', { type: 'date', value: member.end_date }), reasonField()], label: 'Simpan periode', onSuccess: reload })) : null,
-        member.status === 'invited' ? mutationForm({ api, path: `${base}/approval`, method: 'PATCH', signal, fields: [reasonField()], label: 'Approve enrollment', confirm: 'Setujui enrollment ini? Akun inactive tetap perlu menyelesaikan invitation.', onSuccess: reload }) : null,
-        member.status === 'approved' ? invitationForm(context, member) : null,
-        member.status === 'approved' ? disclosure('Enrollment untuk akun yang sudah aktif', el('p', {}, 'Gunakan hanya untuk akun yang sudah active. Akun inactive harus menyelesaikan invitation; tindakan ini tidak mengaktifkan credential atau memberikan bonus onboarding.'), mutationForm({ api, path: `${base}/activation`, method: 'PATCH', signal, fields: [reasonField()], label: 'Aktifkan enrollment akun aktif', confirm: 'Aktifkan enrollment untuk akun yang sudah active?', onSuccess: reload })) : null,
-        transitions[member.status]?.length ? disclosure('Ubah status kerja sama', mutationForm({ api, path: `${base}/transitions`, signal, fields: [inputField('status', 'Status tujuan', { options: transitions[member.status].map((value) => [value, value]) }), reasonField()], label: 'Simpan status', confirm: 'Ubah status kerja sama? Akses Member mengikuti status baru; completed/rejected adalah terminal. Server memeriksa persyaratan transisi.', onSuccess: reload })) : null,
-        disclosure('Unggah agreement', mutationForm({ api, path: `${base}/agreements`, signal, multipart: true, fields: [inputField('document', 'Dokumen agreement PDF', { type: 'file', accept: 'application/pdf', help: 'PDF maksimal 5 MB. Versi pending sebelumnya menjadi superseded.' }), inputField('document_version', 'Versi dokumen', { maxlength: 64 }), reasonField()], label: 'Unggah agreement', confirm: 'Unggah versi ini dan supersede agreement pending sebelumnya?', onSuccess: () => {} })),
-        hashLink('Lihat wallet dan koreksi', '/admin/points', { ...Object.fromEntries(params), member: member.id }),
-        disclosure('Riwayat check-in', () => collection(api, `${base}/checkins`, (entry) => [date(entry.checkin_date), date(entry.checked_in_at, member.program.timezone, true), entry.source], { signal, headers: ['Tanggal', 'Waktu', 'Sumber'], pageKey: `checkin_${member.id}`, page: params.get(`checkin_${member.id}`) ?? 1 })),
+    return el('div', { class: 'kol-detail-grid kol-member-detail' },
+        section('Informasi Member', facts([['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan']])),
+        section('Akun Sosial Media',
+            socialAccount('Instagram', 'instagram', member.user.instagram_handle, Object.hasOwn(member.user, 'instagram_handle'), 'instagram.com'),
+            socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com')),
+        section('Koreksi Akun', mutationForm({ api, path: `/admin/member-accounts/${member.user_id}`, method: 'PATCH', signal, fields: [
+            inputField('name', 'Nama Lengkap', { value: member.user.name, maxlength: 255, autocomplete: 'name' }),
+            inputField('phone', 'Nomor HP', { type: 'tel', value: member.user.phone ?? '', maxlength: 32, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890' }),
+        ], body: ({ name, phone }) => ({ name, phone }), label: 'Simpan Perubahan',
+            confirm: 'Simpan perubahan nama dan nomor HP? Jika nomor berubah, sesi dan invitation lama tidak dapat digunakan kembali.', onSuccess: reload })),
+        section('Status Kerja Sama',
+            facts([['Status saat ini', status(member.status)], ['Program', member.program.name], ['Periode', `${date(member.start_date)} – ${date(member.end_date)}`]]),
+            el('p', {}, 'Pilih Suspended jika KOL tidak menyelesaikan misi. Pilih Completed saat kerja sama selesai; server mengizinkannya mulai tanggal akhir program.'),
+            transitions[member.status]?.length ? mutationForm({ api, path: `${base}/transitions`, signal,
+                fields: [inputField('status', 'Status tujuan', { options: transitions[member.status].map((value) => [value, ({ suspended: 'Suspended', completed: 'Completed', active: 'Active', approved: 'Approved', rejected: 'Rejected' })[value]]) }), reasonField()],
+                label: 'Simpan status kerja sama', confirm: 'Simpan perubahan status kerja sama? Akses KOL mengikuti status baru. Status Completed dan Rejected tidak dapat diubah kembali.',
+                errorMessages: { 409: 'Status belum dapat diubah. Completed hanya tersedia mulai tanggal akhir program. Muat ulang detail untuk memeriksa status terbaru.' }, onSuccess: reload,
+            }) : el('p', {}, 'Kerja sama telah berakhir. Status tidak dapat diubah kembali.')),
     );
 }
 
 export function adminMembers(context) {
-    const { api, signal, selected, params } = context;
-    return [selected ? el('div',{class:'admin-tools'},intake(context), disclosure('Enrollment akun Member existing', enrollmentForm(context))) : empty('Master program belum tersedia pada halaman pilihan ini.'),
-        collection(api, '/admin/program-members', (member, reload) => [member.user.name, member.program.name, status(member.status), `${date(member.start_date)} – ${date(member.end_date)}`, disclosure('Kelola KOL', memberOperations(context, member, reload))], { signal, headers: ['KOL', 'Program', 'Status', 'Periode', 'Tindakan'], page: params.get('page') ?? 1, intro: kolFilters() }),
-        el('aside',{class:'privacy-note'},'Daftar berisi enrollment seluruh program, bukan seluruh akun inactive. Data tracker pribadi tidak tersedia bagi Operational Admin.'),
-    ];
+    const { api, signal, params } = context;
+    const page = params.get('page') ?? 1;
+    return remotePanel(() => api.request(`/admin/program-members?page=${page}`, { signal }), (result, reload) => {
+        const listParams = Object.fromEntries([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
+        if (params.has('member')) {
+            const member = result.data.find((entry) => entry.id === params.get('member'));
+            return [member ? [
+                memberOperations(context, member, reload),
+            ] : empty('Detail KOL tidak ditemukan pada halaman ini. Kembali ke daftar untuk memilih KOL.')];
+        }
+        const rows = result.data.map((member, index) => [
+            number((result.from ?? ((Number(page) - 1) * (result.per_page ?? 25) + 1)) + index),
+            el('div', { class: 'kol-identity' }, el('strong', {}, member.user.name)),
+            el('div', { class: 'kol-period' }, el('span', {}, `${date(member.start_date)} – ${date(member.end_date)}`)),
+            kolProgramDay(member), kolCheckinProgress(member), kolMissionProgress(member),
+            el('span', { 'data-state': member.status }, status(member.status)),
+            hashLink('Detail', '/admin/members', { ...listParams, member: member.id }),
+        ]);
+        const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar KOL' },
+            el('p', {}, result.data.length ? `Halaman ${number(page)} · ${number(result.data.length)} KOL` : 'Belum ada KOL dalam program'));
+        for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+            if (result[key]) paging.append(hashLink(label, '/admin/members', { ...listParams, page: new URL(result[key], location.origin).searchParams.get('page') }));
+        }
+        const list = el('div', { class: 'kol-list stack' },
+            el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
+            table(['No', 'KOL', 'Periode', 'Hari Program', 'Persentase Check-in', 'Misi', 'Status', 'Detail'], rows), paging);
+        return [el('p', { class: 'admin-subtitle' }, 'Peserta program, periode, dan status kerja sama'), kolFilters(context, list), list,
+            el('aside', { class: 'privacy-note' }, 'Berat badan dan foto progres tidak ditampilkan di back office. Daftar ini berisi KOL yang sudah terdaftar dalam program. KOL mendaftar mandiri melalui Daftar Akun dan login dengan akun terdaftar.')];
+    }, signal);
 }
 
-function kolFilters() {
-    const query = inputField('kol_query','Cari nama KOL pada halaman ini',{required:false,type:'search'});
-    const state = inputField('kol_status','Status',{required:false,options:[['','Semua status'],...Object.keys(transitions).concat(['completed','rejected']).map(value => [value,value])]});
-    const feedback = el('p',{role:'status',hidden:true},'Tidak ada KOL yang sesuai pada halaman ini.');
-    const filters = el('form',{class:'table-tools',onSubmit:event => event.preventDefault()},query.node,state.node,feedback);
-    query.node.querySelector('label').classList.add('sr-only'); query.input.placeholder = 'Cari nama KOL pada halaman ini';
-    state.node.querySelector('label').classList.add('sr-only');
-    filters.addEventListener('input',() => {
-        const rows = [...filters.closest('.async-panel').querySelectorAll('tbody > tr')];
-        for (const row of rows) row.hidden = !row.cells[0].textContent.toLocaleLowerCase('id-ID').includes(query.input.value.toLocaleLowerCase('id-ID')) || !!state.input.value && row.cells[2].textContent.toLowerCase() !== state.input.value;
-        feedback.hidden = rows.some(row => !row.hidden) || !rows.length;
-    });
+function kolFilters({ params }, list) {
+    const query = inputField('kol_query', 'Cari nama KOL', { required: false, type: 'search', value: params.get('kol_query') ?? '', placeholder: 'Cari nama KOL' });
+    query.input.before(icon('search'));
+    const state = el('input', { type: 'hidden', name: 'kol_status', value: ['active', 'suspended'].includes(params.get('kol_status')) ? params.get('kol_status') : '' });
+    const feedback = el('p', { role: 'status', class: 'kol-filter-feedback' });
+    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter cepat status KOL' },
+        [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended']].map(([value, label]) => {
+            const chip = button(label, () => {
+                state.value = value;
+                state.dispatchEvent(new Event('input', { bubbles: true }));
+            }, 'secondary');
+            chip.dataset.statusChip = value;
+            return chip;
+        }));
+    const filters = el('form', { class: 'table-tools kol-filters', onSubmit: event => event.preventDefault() }, query.node, state, chips, feedback);
+    const apply = (sync) => {
+        const rows = [...list.querySelectorAll('tbody > tr')];
+        for (const row of rows) row.hidden = !row.cells[1].textContent.toLocaleLowerCase('id-ID').includes(query.input.value.trim().toLocaleLowerCase('id-ID')) || !!state.value && row.cells[6].querySelector('[data-state]').dataset.state !== state.value;
+        chips.querySelectorAll('button').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.statusChip === state.value)));
+        feedback.textContent = `${number(rows.filter(row => !row.hidden).length)} dari ${number(rows.length)} KOL pada halaman ini. Pencarian dan filter berlaku pada halaman ini.`;
+        const next = new URLSearchParams(location.search);
+        for (const [key, value] of [['kol_query', query.input.value], ['kol_status', state.value]]) value ? next.set(key, value) : next.delete(key);
+        if (sync) replaceRoute(`/admin/members${next.size ? `?${next}` : ''}`);
+        for (const link of list.querySelectorAll('a')) {
+            const url = new URL(link.href);
+            const target = new URLSearchParams(url.search);
+            for (const key of ['kol_query', 'kol_status']) next.has(key) ? target.set(key, next.get(key)) : target.delete(key);
+            link.href = `/admin/members?${target}`;
+        }
+    };
+    filters.addEventListener('input', () => apply(true));
+    apply((params.get('kol_status') ?? '') !== state.value);
     return filters;
 }
 
-function missionForm(context, mission, refresh) {
-    const { api, signal, selected } = context;
-    const evidence = mission?.evidence ?? {};
-    return mutationForm({ api, path: mission ? `/admin/missions/${mission.id}` : '/admin/missions', method: mission ? 'PUT' : 'POST', signal, label: mission ? 'Simpan perubahan misi' : 'Buat misi', fields: [
-        inputField('title', 'Judul misi', { value: mission?.title, maxlength: 255 }), inputField('type', 'Jenis misi', { value: mission?.type, options: [...missionTypes, 'story', 'reels', 'tiktok'].map((value) => [value, value]) }),
-        inputField('brief', 'Brief', { type: 'textarea', value: mission?.brief, maxlength: 65535 }),
-        inputField('deadline_at', 'Deadline ISO 8601 dengan offset', { value: mission?.deadline_at ? (/(?:Z|[+-]\d\d:\d\d)$/.test(mission.deadline_at) ? mission.deadline_at.replace(/Z$/, '+00:00') : `${mission.deadline_at.replace(' ', 'T')}+00:00`) : '', help: 'Format: YYYY-MM-DDTHH:mm:ss+07:00. Waktu database tanpa offset ditampilkan dalam UTC (+00:00).' }),
-        inputField('status', 'Status master', { value: mission?.status, options: ['draft', 'published', 'archived'].map((value) => [value, value]) }),
-        inputField('parent_mission_id', 'ID publik misi konten induk (wajib untuk insights)', { required: false, pattern: uuidPattern.source, help: 'API list master belum mengembalikan parent_mission_id. Saat mengedit insights, pilih ulang ID konten induk dari daftar program yang sama.' }),
-        inputField('mode', 'Mode bukti', { value: evidence.mode, options: ['link', 'screenshot', 'both', 'either', 'none'].map((value) => [value, value]) }),
-        checkField('late_submission_allowed', 'Izinkan submission terlambat', { checked: evidence.late_submission_allowed }), checkField('late_revision_allowed', 'Izinkan revisi terlambat', { checked: evidence.late_revision_allowed }),
-    ], body: ({ mode, late_submission_allowed, late_revision_allowed, parent_mission_id, ...values }) => {
-        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(values.deadline_at)) throw new Error('Deadline harus memuat tanggal, jam, detik dan offset seperti +07:00.');
-        if (values.type === 'content_insights' && !parent_mission_id) throw new Error('Pilih ID publik misi konten induk.');
-        return { ...values, ...(!mission ? { program_id: selected.id } : {}), parent_mission_id: parent_mission_id || null, evidence: { mode, late_submission_allowed, late_revision_allowed } };
-    }, confirm: 'Simpan master misi? Poin mengikuti aturan aktif server; assignment lama mempertahankan snapshotnya.', onSuccess: refresh });
+function timezoneOffset(timezone) {
+    return ({ 'Asia/Jakarta': '+07:00', 'Asia/Makassar': '+08:00', 'Asia/Jayapura': '+09:00', UTC: '+00:00' })[timezone] ?? '+07:00';
 }
 
-function assignmentForm(context, mission) {
-    const { api, signal } = context;
-    return remotePanel(() => api.request(`/admin/program-members?page=${context.params.get('assignment_page') ?? 1}`, { signal }), (result) => {
-        const candidates = result.data.filter((member) => member.program_id === mission.program_id && ['approved', 'active'].includes(member.status));
-        const paging = el('nav', { class: 'state-actions', 'aria-label': 'Pilihan KOL assignment' });
-        for (const [url, label] of [[result.prev_page_url, 'KOL sebelumnya'], [result.next_page_url, 'KOL berikutnya']]) {
-            if (url) paging.append(hashLink(label, '/admin/missions', { ...Object.fromEntries(context.params), assignment_page: new URL(url, location.origin).searchParams.get('page') }));
+function missionDateTime(value, timezone) {
+    if (!value) return '';
+    const utc = /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value.replace(' ', 'T')}Z`;
+    const local = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(utc));
+    return `${local.replace(' ', 'T')}${timezoneOffset(timezone)}`;
+}
+
+function missionForm(context, mission, refresh, rules) {
+    const { api, signal, selected } = context;
+    const evidence = mission?.evidence ?? {};
+    const title = inputField('title', 'Judul misi', { value: mission?.title, maxlength: 255, placeholder: 'Reels: Rutinitas pagi bersama Haiping' });
+    const type = inputField('type', 'Tipe konten', { type: 'hidden', value: mission?.type ?? 'story' });
+    const dynamicPoints = !mission || mission.status === 'draft' || evidence.point_policy === 'current_rule';
+    const currentRule = () => {
+        const event = ({ story: 'instagram_story', reels: 'instagram_reels' })[type.input.value] ?? type.input.value;
+        const matching = rules.filter(rule => rule.event_type === event);
+        return matching.length === 1 ? matching[0] : null;
+    };
+    const pointValue = el('strong', { 'aria-live': 'polite' });
+    const updatePoints = () => {
+        const points = dynamicPoints ? currentRule()?.points : mission.point_value;
+        pointValue.textContent = points == null ? 'Aturan poin belum tersedia' : `${number(points)} poin`;
+    };
+    updatePoints();
+    const contentTypes = [['story', 'Instagram Story'], ['reels', 'Instagram Reels'], ['tiktok', 'TikTok']];
+    const legacyType = mission && !contentTypes.some(([value]) => value === mission.type);
+    const typeChoices = el('fieldset', { class: 'mission-content-types' }, el('legend', {}, 'Tipe konten'),
+        el('div', { class: 'mission-type-options' }, contentTypes.map(([value, label]) => {
+            const radio = el('input', { type: 'radio', name: 'content_type', value, checked: type.input.value === value,
+                disabled: legacyType || mission?.recipient_count > 0, onChange: () => { type.input.value = value; updatePoints(); } });
+            return el('label', {}, radio, el('span', {}, label));
+        })), legacyType ? el('p', { class: 'mission-assignment-note' }, `Tipe historis: ${missionTypeLabels[mission.type] ?? mission.type}`) : null, type.input, type.error);
+    const brief = inputField('brief', 'Brief', { type: 'textarea', value: mission?.brief, maxlength: 65535,
+        placeholder: 'Tunjukkan rutinitas pagimu selama program: bangun, minum air, aktivitas ringan, lalu sarapan. Gaya natural, tidak perlu klaim hasil atau angka berat badan.' });
+    const publish = inputField('publish_at', 'Published Date', { type: 'datetime-local', step: 1,
+        value: missionDateTime(mission?.publish_at ?? new Date().toISOString(), selected.timezone).slice(0, 19) });
+    const assignmentEnd = inputField('assignment_end_at', 'Deadline Date', { type: 'datetime-local', step: 1,
+        value: missionDateTime(mission?.assignment_end_at ?? mission?.deadline_at, selected.timezone).slice(0, 19) });
+    const duration = inputField('mission_duration_days', 'Mission Duration (hari)', { type: 'number', value: mission?.mission_duration_days ?? 1, min: 1, max: 365, step: 1 });
+    const estimate = el('p', { class: 'mission-assignment-note', role: 'status' });
+    const updateEstimate = () => {
+        const end = new Date(`${assignmentEnd.input.value.length === 16 ? `${assignmentEnd.input.value}:00` : assignmentEnd.input.value}${timezoneOffset(selected.timezone)}`);
+        const days = Number(duration.input.value);
+        estimate.textContent = Number.isFinite(end.getTime()) && Number.isInteger(days) && days > 0
+            ? `Estimasi deadline terakhir: ${date(new Date(end.getTime() + days * 86400000).toISOString(), selected.timezone, true)} (${selected.timezone}).`
+            : `Jadwal mengikuti ${selected.timezone}. Deadline Date membatasi penerimaan assignment baru.`;
+    };
+    assignmentEnd.input.addEventListener('input', updateEstimate);
+    duration.input.addEventListener('input', updateEstimate);
+    updateEstimate();
+    const link = checkField('evidence_link', 'Link Konten', { checked: !mission || ['link', 'both', 'either'].includes(evidence.mode) });
+    const screenshot = checkField('evidence_screenshot', 'Screenshot', { checked: !mission || ['screenshot', 'both', 'either'].includes(evidence.mode) });
+    let evidenceChanged = false;
+    for (const field of [link, screenshot]) field.input.addEventListener('change', () => { evidenceChanged = true; });
+    if (mission?.status === 'published' && mission.mission_duration_days != null) {
+        publish.input.readOnly = true;
+        duration.input.readOnly = true;
+    }
+    const fields = [title, type, brief, publish, assignmentEnd, duration, link, screenshot];
+    const deliverables = [];
+    const deliverableRows = el('div', { class: 'mission-deliverables' });
+    let requestedStatus = 'published';
+    const form = mutationForm({ api, path: mission ? `/admin/missions/${mission.id}` : '/admin/missions', method: mission ? 'PUT' : 'POST', signal,
+        label: 'Publikasikan', fields, body: (values) => {
+            if (dynamicPoints && !currentRule()) throw new Error('Konfigurasikan aturan poin tipe konten ini melalui Aturan Poin terlebih dahulu.');
+            const mode = !evidenceChanged && evidence.mode === 'either' ? 'either'
+                : values.evidence_link && values.evidence_screenshot ? 'both' : values.evidence_link ? 'link' : values.evidence_screenshot ? 'screenshot' : 'none';
+            if (requestedStatus === 'published' && mode === 'none') throw new Error('Pilih minimal satu persyaratan bukti sebelum publikasi.');
+            const scheduled = {};
+            for (const name of ['publish_at', 'assignment_end_at']) {
+                const value = values[name].length === 16 ? `${values[name]}:00` : values[name];
+                if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)) throw new Error('Lengkapi tanggal dan waktu jadwal misi.');
+                scheduled[name] = `${value}${timezoneOffset(selected.timezone)}`;
+            }
+            return { title: values.title, type: values.type, brief: values.brief, ...scheduled,
+                mission_duration_days: Number(values.mission_duration_days), status: requestedStatus,
+                ...(!mission ? { program_id: selected.id } : {}), parent_mission_id: mission?.parent_mission_id ?? null,
+                evidence: { mode, deliverables: deliverables.map(({ field }) => values[field.name].trim()).filter(Boolean),
+                    late_submission_allowed: evidence.late_submission_allowed ?? false, late_revision_allowed: evidence.late_revision_allowed ?? false } };
+        }, confirm: () => requestedStatus === 'draft' ? 'Simpan misi sebagai draft?' : 'Publikasikan misi dengan assignment otomatis kepada KOL yang eligible?', onSuccess: refresh });
+    const addDeliverable = (value = '') => {
+        if (form.hasAttribute('aria-busy') || deliverables.length >= 50) return;
+        const field = inputField(`deliverable_${deliverableRows.dataset.sequence ?? 0}`, 'Deliverable', { value, required: false, maxlength: 1000, placeholder: 'Contoh: 1 Reels durasi 30-60 detik' });
+        deliverableRows.dataset.sequence = Number(deliverableRows.dataset.sequence ?? 0) + 1;
+        field.node.querySelector('label').classList.add('sr-only');
+        const item = { field };
+        const remove = button(icon('trash'), () => {
+            if (form.hasAttribute('aria-busy')) return;
+            fields.splice(fields.indexOf(field), 1);
+            deliverables.splice(deliverables.indexOf(item), 1);
+            row.remove();
+            addButton.focus();
+            form.dispatchEvent(new Event('input', { bubbles: true }));
+        }, 'text');
+        remove.setAttribute('aria-label', 'Hapus deliverable');
+        remove.title = 'Hapus deliverable';
+        const row = el('div', { class: 'mission-deliverable-row' }, field.node, remove);
+        fields.push(field);
+        deliverables.push(item);
+        deliverableRows.append(row);
+    };
+    const addButton = button('+ Tambah deliverable', () => {
+        addDeliverable();
+        deliverables.at(-1)?.field.input.focus();
+        form.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 'text');
+    (evidence.deliverables?.length ? evidence.deliverables : ['']).forEach(addDeliverable);
+    const feedback = form.querySelector('[aria-live]');
+    const submit = form.querySelector('[type="submit"]');
+    form.classList.add('mission-form');
+    form.id = 'admin-mission-form';
+    submit.setAttribute('form', form.id);
+    submit.dataset.missionStatus = 'published';
+    const draft = el('button', { type: 'submit', form: form.id, class: 'button button--secondary', 'data-mission-status': 'draft',
+        disabled: mission?.status === 'published' || mission?.status === 'archived' }, 'Simpan Draft');
+    submit.disabled = mission?.status === 'archived';
+    form.addEventListener('submit', event => { requestedStatus = event.submitter?.dataset.missionStatus ?? 'published'; }, true);
+    form.replaceChildren(title.node, typeChoices, brief.node,
+        el('div', { class: 'mission-deliverables-section' }, el('h3', {}, 'Deliverables'), deliverableRows, addButton),
+        el('fieldset', { class: 'mission-evidence' }, el('legend', {}, 'Persyaratan Bukti'), link.node, screenshot.node),
+        el('div', { class: 'mission-form-row' }, publish.node, assignmentEnd.node, duration.node,
+            el('div', { class: 'mission-point-readout' }, el('span', {}, 'Poin saat Approved'), pointValue)),
+        estimate, feedback);
+    return { form, submit, draft };
+}
+
+const missionTypeLabels = { weekly_reflection: 'Refleksi mingguan', healthy_habit_challenge: 'Challenge', instagram_story: 'Instagram Story', instagram_reels: 'Instagram Reels', instagram_reels_tiktok: 'Instagram Reels / TikTok (historis)', content_insights: 'Content insights', story: 'Instagram Story', reels: 'Instagram Reels', tiktok: 'TikTok' };
+
+function missionProgress(mission) {
+    return el('div', { class: 'submission-tracker' },
+        el('span', {}, `${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
+        mission.recipient_count > 0 ? el('progress', { value: mission.submitted_count, max: mission.recipient_count, 'aria-label': `Assignment terkirim untuk ${mission.title}` }) : null);
+}
+
+function adminMissionDetail(context, mission, listParams) {
+    const { api, selected, signal, params } = context;
+    const evidence = mission.evidence ?? {};
+    return [el('div', { class: 'admin-tools' },
+        hashLink('Edit misi', '/admin/missions', { ...listParams, editor: mission.id })),
+        el('div', { class: 'admin-mission-detail' },
+            section('Informasi Misi', el('h3', {}, mission.title), facts([
+                ['Tipe misi', missionTypeLabels[mission.type] ?? mission.type], ['Status', status(mission.status)],
+                ['Poin', `${number(mission.point_value)} poin`], ['ID publik', mission.id],
+            ])),
+            section('Brief & Deliverables', el('p', { class: 'mission-brief' }, mission.brief || 'Brief belum tersedia.'),
+                evidence.deliverables?.length ? el('ul', {}, evidence.deliverables.map(item => el('li', {}, item))) : null, facts([
+                ['Bukti yang dikirim', ({ link: 'Link konten', screenshot: 'Screenshot', both: 'Link dan screenshot', either: 'Link atau screenshot', none: 'Tanpa bukti' })[evidence.mode] ?? 'Belum tersedia'],
+                ['Submission terlambat', evidence.late_submission_allowed ? 'Diizinkan' : 'Tidak diizinkan'],
+                ['Revisi terlambat', evidence.late_revision_allowed ? 'Diizinkan' : 'Tidak diizinkan'],
+            ])),
+            section('Jadwal & Durasi', facts([
+                ['Zona waktu program', selected.timezone], ['Publish Date', date(mission.publish_at, selected.timezone, true)],
+                ['Assignment End Date', date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone, true)],
+                ['Mission Duration', mission.mission_duration_days == null ? 'Belum tersedia' : `${number(mission.mission_duration_days)} hari sejak assignment`],
+            ]), el('p', { class: 'admin-scope' }, 'Deadline pengerjaan mengikuti assignment pribadi pada daftar penerima.')),
+            section('Submission Progress', missionProgress(mission), el('p', { class: 'admin-scope' }, 'Jumlah assignment yang sudah mengirim dibanding seluruh assignment aktual. Revisi tidak menambah jumlah pengirim.')),
+            section('Daftar KOL Penerima dan Status', collection(api, `/admin/missions/${mission.id}/assignments`, assignment => [
+                assignment.name, status(assignment.status), date(assignment.assigned_at, selected.timezone, true), date(assignment.due_at, selected.timezone, true),
+            ], { signal, headers: ['KOL', 'Status', 'Diterima pada', `Deadline pribadi (${selected.timezone})`], page: params.get('assignment_page') ?? 1, pageKey: 'assignment_page' })))];
+}
+
+function missionFilters(params, list, missions) {
+    const query = inputField('mission_query', 'Cari nama misi', { type: 'search', required: false, value: params.get('mission_query') ?? '', placeholder: 'Cari nama misi' });
+    query.input.before(icon('search'));
+    let state = ['draft', 'published'].includes(params.get('mission_status')) ? params.get('mission_status') : '';
+    const feedback = el('p', { class: 'kol-filter-feedback', role: 'status' });
+    const filterEmpty = empty('Tidak ada misi yang cocok pada halaman ini.');
+    list.append(filterEmpty);
+    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter status misi' });
+    const apply = (sync) => {
+        const rows = [...list.querySelectorAll('tbody > tr')];
+        rows.forEach((row, index) => {
+            row.hidden = !missions[index].title.toLocaleLowerCase('id-ID').includes(query.input.value.trim().toLocaleLowerCase('id-ID')) || !!state && missions[index].status !== state;
+        });
+        const visible = rows.filter(row => !row.hidden).length;
+        filterEmpty.hidden = visible > 0 || missions.length === 0;
+        chips.querySelectorAll('button').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.state === state)));
+        feedback.textContent = `${number(visible)} dari ${number(missions.length)} misi pada halaman ini. Pencarian dan filter berlaku pada halaman ini.`;
+        const next = new URLSearchParams(params);
+        for (const [key, value] of [['mission_query', query.input.value], ['mission_status', state]]) value ? next.set(key, value) : next.delete(key);
+        if (sync) replaceRoute(`/admin/missions?${next}`);
+        for (const link of list.querySelectorAll('a')) {
+            const target = new URL(link.href);
+            for (const key of ['mission_query', 'mission_status']) next.has(key) ? target.searchParams.set(key, next.get(key)) : target.searchParams.delete(key);
+            link.href = `${target.pathname}${target.search}`;
         }
-        return [candidates.length ? mutationForm({ api, path: `/admin/missions/${mission.id}/assignments`, signal, label: 'Assign misi', fields: [
-            inputField('program_member_id', 'KOL approved/active', { options: candidates.map((member) => [member.id, member.user.name]) }), inputField('due_at', 'Tenggat assignment dengan offset', { help: 'YYYY-MM-DDTHH:mm:ss+07:00. Tidak boleh melewati deadline master.' }),
-        ], body: (values) => { if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(values.due_at)) throw new Error('Tenggat harus memuat detik dan offset timezone.'); return values; }, confirm: 'Assign misi published ini kepada KOL terpilih dengan snapshot aturan poin saat ini?' }) : empty('Tidak ada KOL eligible pada halaman pilihan ini.'), paging];
-    }, signal);
+    };
+    for (const [value, label] of [['', 'Semua'], ['draft', 'Draft'], ['published', 'Published']]) {
+        const chip = button(label, () => { state = value; apply(true); }, 'secondary');
+        chip.dataset.state = value;
+        chips.append(chip);
+    }
+    query.input.addEventListener('input', () => apply(true));
+    apply((params.get('mission_status') ?? '') !== state);
+    return el('form', { class: 'table-tools kol-filters', onSubmit: event => event.preventDefault() }, query.node, chips, feedback);
 }
 
 export function adminMissions(context) {
     const { api, selected, signal, params } = context;
     if (!selected) return empty('Master program belum tersedia.');
-    return [el('div',{class:'admin-tools'},disclosure('Buat master misi', missionForm(context, null, context.refresh))),
-        collection(api, `/admin/missions?program_id=${selected.id}`, (mission, reload) => el('article', { class: 'panel stack' }, el('h2', {}, mission.title), status(mission.status), facts([['Jenis', mission.type], ['Deadline', `${date(mission.deadline_at, selected.timezone, true)} (${selected.timezone})`], ['Nilai master', `${number(mission.point_value)} poin`], ['ID publik', mission.id]]),
-            disclosure('Edit master misi',el('div',{class:'mission-editor'},section('Detail misi',missionForm(context, mission, reload)),section('Tugaskan ke KOL',mission.status === 'published' ? disclosure('Assign KOL',() => assignmentForm(context, mission)) : el('p',{},'Assignment tersedia setelah misi dipublikasikan.'))))), { signal, page: params.get('page') ?? 1 }),
-    ];
+    const listParams = { program: selected.id, page: params.get('page'), mission_query: params.get('mission_query'), mission_status: params.get('mission_status') };
+    const editor = (mission, refresh) => remotePanel(() => api.request('/admin/point-rules?active=1', { signal }), result => {
+        const { form, submit, draft } = missionForm(context, mission, mission ? refresh : () => navigate(`/admin/missions?program=${selected.id}`), result.data);
+        return [el('div', { class: 'mission-editor-actions' }, draft, submit),
+            el('div', { class: 'mission-editor' }, section('Detail misi', form), section('Penerima Misi',
+                mission ? [el('p', { class: 'mission-assignment-note' }, `${number(mission.recipient_count)} penerima · ${number(mission.submitted_count)} sudah mengirim dari ${number(mission.recipient_count)} assignment.`),
+                    mission.recipient_count ? collection(api, `/admin/missions/${mission.id}/assignments`, assignment => el('article', { class: 'list-row stack' },
+                        el('strong', {}, assignment.name), status(assignment.status), facts([['Deadline KOL', date(assignment.due_at, selected.timezone, true)]])),
+                    { signal, page: params.get('assignment_page') ?? 1, pageKey: 'assignment_page' })
+                    : empty('Belum ada penerima. KOL aktif yang memenuhi jadwal akan menerima misi otomatis.')]
+                    : el('p', { class: 'mission-assignment-note' }, 'Penerima dibuat otomatis saat misi dipublikasikan.')))];
+    }, signal);
+    if (params.get('editor') === 'new') return editor(null);
+    if (params.has('editor') || params.has('mission')) return remotePanel(() => api.request(`/admin/missions?program_id=${selected.id}&page=${params.get('page') ?? 1}`, { signal }),
+        ({ data }, refresh) => {
+            const mission = data.find((item) => item.id === (params.get('editor') ?? params.get('mission')));
+            return mission ? params.has('editor') ? editor(mission, refresh) : adminMissionDetail(context, mission, listParams)
+                : empty('Misi tidak tersedia pada halaman ini.');
+        }, signal);
+    const create = hashLink('Buat misi', '/admin/missions', { ...listParams, editor: 'new' });
+    create.className = 'button button--primary';
+    return [el('div', { class: 'admin-tools' }, create), remotePanel(
+        () => api.request(`/admin/missions?program_id=${selected.id}&page=${params.get('page') ?? 1}`, { signal }), (result, refresh) => {
+            const missions = [...new Map(result.data.map(mission => [mission.id, mission])).values()];
+            const page = Number(params.get('page') ?? 1);
+            const rows = missions.map((mission, index) => {
+                const edit = hashLink(icon('pencil'), '/admin/missions', { ...listParams, editor: mission.id });
+                edit.className = 'button button--secondary mission-icon-action';
+                edit.setAttribute('aria-label', `Edit ${mission.title}`);
+                edit.title = `Edit ${mission.title}`;
+                const title = hashLink(mission.title, '/admin/missions', { ...listParams, mission: mission.id });
+                title.className = 'mission-title-link';
+                const canDelete = mission.status === 'draft' && mission.recipient_count === 0;
+                const deleteHint = canDelete ? `Hapus ${mission.title}` : 'Hanya draft tanpa penerima yang dapat dihapus.';
+                const remove = button(icon('trash'), async () => {
+                    if (remove.disabled || !window.confirm(`Hapus draft “${mission.title}” secara permanen?`)) return;
+                    remove.disabled = true;
+                    try {
+                        await api.request(`/admin/missions/${mission.id}`, { method: 'DELETE', signal });
+                        if (signal?.aborted) return;
+                        showToast('Draft misi berhasil dihapus.');
+                        if (missions.length === 1 && page > 1) {
+                            navigate(`/admin/missions?${new URLSearchParams({ ...Object.fromEntries(params), page: String(page - 1) })}`);
+                        } else await refresh();
+                    } catch (error) {
+                        if (signal?.aborted) return;
+                        showToast(error.committed ? 'Perubahan telah diproses. Muat ulang daftar sebelum mencoba kembali.' : error.message, 'error');
+                        remove.disabled = !!error.committed;
+                    }
+                }, 'secondary');
+                remove.classList.add('mission-icon-action');
+                remove.disabled = !canDelete;
+                remove.setAttribute('aria-label', `Hapus ${mission.title}`);
+                remove.title = deleteHint;
+                return [number((result.from ?? ((page - 1) * (result.per_page ?? 25) + 1)) + index),
+                    title,
+                    missionTypeLabels[mission.type] ?? mission.type,
+                    el('div', { class: 'kol-period mission-schedule' }, el('span', {}, `Publikasi: ${date(mission.publish_at, selected.timezone)}`),
+                        el('small', {}, `Deadline: ${date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone)} · ${mission.mission_duration_days == null ? 'Durasi belum tersedia' : `${number(mission.mission_duration_days)} hari`}`)),
+                    number(mission.point_value), missionProgress(mission), status(mission.status),
+                    el('div', { class: 'mission-row-actions' }, edit, canDelete ? remove : el('span', { tabindex: '0', title: deleteHint, 'aria-label': deleteHint }, remove))];
+            });
+            const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar misi' },
+                el('p', {}, missions.length ? `Halaman ${number(page)} · ${number(missions.length)} misi` : 'Belum ada misi dalam program'));
+            for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+                if (result[key]) paging.append(hashLink(label, '/admin/missions', { ...listParams, page: new URL(result[key], location.origin).searchParams.get('page') }));
+            }
+            const list = el('div', { class: 'kol-list mission-list stack' },
+                el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
+                table(['No', 'Nama Misi', 'Tipe Misi', 'Periode/Jadwal', 'Poin', 'Submission Progress', 'Status', 'Aksi'], rows), paging);
+            return [missionFilters(params, list, missions), el('p', { class: 'admin-scope' }, 'Pencarian dan filter berlaku pada halaman ini.'), list];
+        }, signal)];
 }
 
 export function adminReview(context) {
-    const { api, signal, params, selected } = context;
-    const queue = section('Antrean submitted',el('p',{class:'admin-scope'},'Seluruh program · halaman terpilih'),collection(api, '/admin/mission-submissions', assignment => {
-        const link = hashLink([el('strong',{},assignment.title),el('p',{},`${date(assignment.due_at,'UTC',true)} UTC`),status(assignment.status),el('span',{},'Review bukti')],'/admin/submissions',{...Object.fromEntries(params),assignment:assignment.id});
-        link.classList.add('review-queue-item'); if (params.get('assignment') === assignment.id) link.setAttribute('aria-current','page'); return link;
-    },{signal,page:params.get('page') ?? 1}));
-    return el('div',{class:'review-grid'},queue,el('section',{class:'review-detail','aria-label':'Detail submission'},params.has('assignment') ? missionDetail({ api, path: `/admin/mission-assignments/${params.get('assignment')}`, signal, admin: true, timezone: 'UTC', back: hashLink('Kembali ke antrean', '/admin/submissions', Object.fromEntries([...params].filter(([key]) => key !== 'assignment'))) }) : empty('Pilih submission dari antrean untuk meninjau bukti.')));
+    const { api, signal, params } = context;
+    const waiting = value => {
+        if (!value) return 'Belum tersedia';
+        const instant = new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value.replace(' ', 'T')}Z`);
+        if (Number.isNaN(instant.getTime())) return 'Belum tersedia';
+        const minutes = Math.max(0, Math.floor((Date.now() - instant.getTime()) / 60000));
+        return minutes >= 1440 ? `${number(Math.floor(minutes / 1440))} hari lalu` : minutes >= 60 ? `${number(Math.floor(minutes / 60))} jam lalu` : minutes ? `${number(minutes)} menit lalu` : 'Baru saja';
+    };
+    const reviewStatus = ['submitted', 'approved', 'rejected'].includes(params.get('status')) ? params.get('status') : 'submitted';
+    const count = el('span', {}, '…');
+    const type = inputField('review_type', 'Filter tipe misi', { required: false, value: params.get('type') ?? '', options: [['', 'Semua Misi'], ['reels', 'Instagram Reels'], ['instagram_story', 'Instagram Story'], ['tiktok', 'TikTok']] });
+    type.node.classList.add('review-mission-filter');
+    type.node.append(el('span', { class: 'review-filter-icon', 'aria-hidden': 'true' }, icon('filter')), el('span', { class: 'review-filter-chevron', 'aria-hidden': 'true' }));
+    type.input.addEventListener('change', () => {
+        const query = new URLSearchParams(params);
+        if (type.input.value) query.set('type', type.input.value); else query.delete('type');
+        query.delete('assignment');
+        query.delete('page');
+        query.delete('history_page');
+        navigate(`/admin/submissions${query.size ? `?${query}` : ''}`);
+    });
+    const filters = el('nav', { class: 'review-status-filters', 'aria-label': 'Status submission' },
+        ['submitted', 'approved', 'rejected'].map(value => {
+            const query = Object.fromEntries([...params].filter(([key]) => !['assignment', 'page', 'history_page'].includes(key)));
+            const active = value === reviewStatus;
+            const link = hashLink([value[0].toUpperCase() + value.slice(1), active ? count : null], '/admin/submissions', { ...query, status: value });
+            link.className = `review-filter${active ? ' review-filter--active' : ''}`;
+            if (active) link.setAttribute('aria-current', 'page');
+            return link;
+        }));
+    const detail = el('section', { class: 'review-detail', 'aria-label': 'Detail submission' }, empty('Memuat antrean submission.'));
+    let selectedAssignment = params.get('assignment');
+    const requestParams = new URLSearchParams({ status: reviewStatus, page: params.get('page') ?? '1',
+        per_page: params.get('per_page') ?? '20', ...(type.input.value ? { type: type.input.value } : {}) });
+    let refreshQueue;
+    let queueRequest;
+    let detailController;
+    let detailKey;
+    const items = [];
+    const loadDetail = (id, historyPage = 1) => {
+        const key = `${id}:${historyPage}`;
+        if (signal?.aborted || key === detailKey) return;
+        detailController?.abort();
+        detailController = new AbortController();
+        detailKey = key;
+        selectedAssignment = id;
+        items.forEach(([itemId, link]) => itemId === id ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'));
+        const query = new URLSearchParams(params);
+        query.set('assignment', id);
+        if (Number(historyPage) > 1) query.set('history_page', historyPage); else query.delete('history_page');
+        replaceRoute(`/admin/submissions?${query}`);
+        adminBackNavigation(document.getElementById('main-content'), '/admin/submissions', query);
+        detail.replaceChildren(missionDetail({ api, path: `/admin/mission-assignments/${id}`, signal: detailController.signal,
+            admin: true, timezone: 'Asia/Jakarta', historyPage,
+            onHistoryPage: page => selectDetail(id, page),
+            onReviewed: () => {
+                detailController.abort();
+                detailKey = null;
+                selectedAssignment = null;
+                query.delete('assignment');
+                query.delete('history_page');
+                replaceRoute(`/admin/submissions?${query}`);
+                adminBackNavigation(document.getElementById('main-content'), '/admin/submissions', query);
+                detail.replaceChildren(empty('Memuat antrean submission.'));
+                refreshQueue?.();
+            } }));
+    };
+    const selectDetail = (id, historyPage = 1) => {
+        if (detail.querySelector('form[aria-busy]')) return;
+        if (`${id}:${historyPage}` === detailKey) return;
+        if (detail.querySelector('form[data-dirty]') && !window.confirm('Masukan belum tersimpan. Tinggalkan detail ini?')) return;
+        loadDetail(id, historyPage);
+    };
+    const queue = el('section', { class: 'panel review-queue', 'aria-label': 'Antrean submission' }, remotePanel(() => {
+        queueRequest ??= api.request(`/admin/mission-submissions?${requestParams}`, { signal }).catch(error => {
+            if (!signal?.aborted && !detailKey) detail.replaceChildren(empty('Daftar submission belum tersedia. Muat kembali antrean.'));
+            throw error;
+        }).finally(() => { queueRequest = null; });
+        return queueRequest;
+    }, (result, refresh) => {
+        refreshQueue = refresh;
+        count.textContent = number(result.data.length);
+        items.length = 0;
+        const rows = result.data.map(assignment => {
+            const memberAvatar = avatar(assignment.member_name);
+            memberAvatar.className = 'review-queue-avatar';
+            const link = hashLink([
+                memberAvatar,
+                el('div', { class: 'review-queue-copy' }, el('strong', {}, assignment.member_name), el('p', {}, assignment.title)),
+                el('span', { class: 'review-queue-wait', 'data-submitted-at': assignment.submitted_at }, waiting(assignment.submitted_at)),
+                el('span', { class: 'review-queue-version' }, assignment.submission_version == null ? 'Versi belum tersedia' : `v${number(assignment.submission_version)}`,
+                    ' · ', el('time', {}, `${date(assignment.submitted_at, 'Asia/Jakarta', true)} WIB`)),
+            ], '/admin/submissions', { ...Object.fromEntries([...params].filter(([key]) => key !== 'history_page')), assignment: assignment.id });
+            link.className = 'review-queue-item';
+            link.addEventListener('click', event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                selectDetail(assignment.id);
+            });
+            items.push([assignment.id, link]);
+            return link;
+        });
+        const selected = result.data.find(item => item.id === selectedAssignment)?.id ?? result.data[0]?.id;
+        items.forEach(([id, link]) => { if (id === selected) link.setAttribute('aria-current', 'page'); });
+        if (selected) loadDetail(selected, selected === params.get('assignment') ? params.get('history_page') ?? 1 : 1);
+        else {
+            detailController?.abort();
+            detailKey = null;
+            selectedAssignment = null;
+            const query = new URLSearchParams(params);
+            query.delete('assignment');
+            query.delete('history_page');
+            replaceRoute(`/admin/submissions${query.size ? `?${query}` : ''}`);
+            detail.replaceChildren(empty('Tidak ada submission untuk ditinjau pada halaman ini.'));
+        }
+        const paging = el('nav', { class: 'state-actions review-queue-pagination', 'aria-label': 'Halaman submission' },
+            el('span', {}, `Halaman ${number(result.current_page)} · ${number(result.data.length)} submission`));
+        for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+            if (!result[key]) continue;
+            const query = Object.fromEntries([...params].filter(([name]) => !['assignment', 'history_page'].includes(name)));
+            paging.append(hashLink(label, '/admin/submissions', { ...query, page: new URL(result[key], location.origin).searchParams.get('page') }));
+        }
+        return [el('div', { class: 'review-queue-scroll', tabindex: '0', 'aria-label': 'Daftar submission' }, rows.length ? rows : empty('Tidak ada submission untuk filter ini.')), paging];
+    }, signal));
+    const clock = setInterval(() => {
+        queue.querySelectorAll('[data-submitted-at]').forEach(item => { item.textContent = waiting(item.dataset.submittedAt); });
+    }, 60000);
+    signal?.addEventListener('abort', () => { clearInterval(clock); detailController?.abort(); }, { once: true });
+    return el('div', { class: 'submission-review' },
+        el('p', { class: 'review-caption' }, 'Submission dan hasil review · waktu dalam WIB · jumlah pada halaman ini'),
+        el('div', { class: 'review-toolbar' }, filters, type.node),
+        el('div', { class: 'review-grid' }, queue, detail));
 }
 
 export function adminParticipation(context, reports = false) {
     const { api, selected, signal, params } = context;
     if (!selected) return empty('Program belum tersedia.');
     const path = `/admin/programs/${selected.id}/participation`;
-    return section(reports ? 'Laporan partisipasi program' : 'Rekap partisipasi non-kesehatan', el('p', {}, 'Rekap check-in, misi, dan poin untuk seluruh periode enrollment dalam program terpilih. Berat badan dan foto tubuh bersifat privat.'),
-        downloadButton(api, 'Ekspor CSV partisipasi', `/api${path}/export`, 'hai-participation.csv', signal),
-        collection(api, path, (row) => [row.id, status(row.status), `${date(row.start_date)} – ${date(row.end_date)}`, number(row.checkins), number(row.submitted_missions), number(row.approved_missions), number(row.point_balance),
-            disclosure('Check-in KOL', () => collection(api, `/admin/program-members/${row.id}/checkins`, (entry) => [date(entry.checkin_date), date(entry.checked_in_at, selected.timezone, true)], { signal, headers: ['Tanggal', 'Waktu'], pageKey: `checkin_${row.id}`, page: params.get(`checkin_${row.id}`) ?? 1 }))],
-        { signal, headers: ['ID enrollment', 'Status', 'Periode', 'Check-in', 'Submitted', 'Approved', 'Saldo poin', 'Riwayat'], page: params.get('page') ?? 1 }));
+    const route = reports ? '/admin/reports' : '/admin/participation';
+    const listParams = Object.fromEntries([...params].filter(([key]) => !['member', 'history_page'].includes(key)));
+    if (!reports) listParams.status = params.get('status') === 'suspended' ? 'suspended' : 'active';
+    const requestParams = new URLSearchParams(params.has('member')
+        ? { member: params.get('member') }
+        : { page: params.get('page') ?? '1', q: params.get('q') ?? '', status: listParams.status ?? '' });
+    return remotePanel(() => api.request(`${path}?${requestParams}`, { signal }), (result) => {
+        if (params.has('member')) {
+            const member = result.data[0];
+            return [member ? el('div', { class: 'kol-detail-grid' },
+                section('Informasi KOL', facts([
+                    ['Nama KOL', member.name], ['Program', selected.name],
+                    ['Periode program', `${date(member.start_date)} ? ${date(member.end_date)}`],
+                    ['Hari Program', kolProgramDay(member)], ['Status kerja sama', status(member.status)],
+                    ['Timezone', selected.timezone],
+                ])),
+                section('Rekap Partisipasi', facts([
+                    ['Total check-in valid', number(member.progress.checkins.completed)],
+                    ['Persentase check-in', kolCheckinProgress(member)],
+                    ['Seluruh check-in tercatat', number(member.checkins)],
+                    ['Check-in terakhir', member.last_checkin_at ? date(member.last_checkin_at, selected.timezone, true) : 'Belum ada check-in'],
+                    ['Misi Submitted', number(member.submitted_missions)],
+                    ['Misi Approved / assignment', kolMissionProgress(member)],
+                    ['Saldo poin', number(member.point_balance)],
+                ])),
+                Object.assign(section('Riwayat Partisipasi',
+                    collection(api, `/admin/program-members/${member.id}/checkins`, entry => [
+                        date(entry.checkin_date), date(entry.checked_in_at, selected.timezone, true),
+                        status('Tercatat'), entry.source,
+                    ], { signal, headers: ['Tanggal Check-in', 'Waktu', 'Status', 'Sumber'], pageKey: 'history_page', page: params.get('history_page') ?? 1 })),
+                { className: 'panel stack kol-participation' }),
+            ) : empty('Detail partisipasi tidak ditemukan dalam program ini.')];
+        }
+        const go = (changes) => navigate(`${route}?${new URLSearchParams({ ...listParams, ...changes, page: '1' })}`);
+        const query = inputField('q', 'Cari nama KOL', { required: false, type: 'search', value: params.get('q') ?? '', placeholder: 'Cari nama KOL' });
+        query.input.before(icon('search'));
+        const chips = el('div', { class: reports ? 'kol-status-chips' : 'tabs participation-status', role: 'group', 'aria-label': 'Filter status KOL' },
+            (reports ? [['', 'Semua'], ['active', 'Active'], ['approved', 'Approved'], ['invited', 'Invited'], ['suspended', 'Suspended'], ['completed', 'Completed'], ['rejected', 'Rejected']] : [['active', 'Active'], ['suspended', 'Suspended']]).map(([value, label]) => {
+                const chip = button(label, () => go({ status: value, q: query.input.value.trim() }), 'secondary');
+                chip.setAttribute('aria-pressed', String((listParams.status ?? '') === value));
+                return chip;
+            }));
+        const filters = el('form', { class: `table-tools kol-filters${reports ? '' : ' participation-toolbar'}`, onSubmit: event => {
+            event.preventDefault();
+            go({ q: query.input.value.trim() });
+        } }, query.node, button('Cari', () => go({ q: query.input.value.trim() }), 'secondary'), chips);
+        const page = Number(result.current_page ?? 1);
+        const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman partisipasi' },
+            el('p', {}, `Halaman ${number(page)} ? ${number(result.data.length)} KOL`));
+        for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+            if (result[key]) paging.append(hashLink(label, route, { ...listParams, page: new URL(result[key], location.origin).searchParams.get('page') }));
+        }
+        const rows = result.data.map((member, index) => [
+            number((page - 1) * result.per_page + index + 1),
+            el('div', { class: 'kol-identity' }, el('strong', {}, member.name)),
+            kolProgramDay(member), number(member.progress.checkins.completed), kolCheckinProgress(member),
+            member.last_checkin_at ? date(member.last_checkin_at, selected.timezone, true) : 'Belum ada check-in',
+            status(member.status), hashLink('Detail', route, { ...listParams, member: member.id }),
+        ]);
+        const caption = el('p', { class: 'admin-subtitle' }, reports ? 'Laporan partisipasi program' : 'Partisipasi Member KOL dalam program terpilih');
+        const exportControl = downloadButton(api, reports ? 'Ekspor CSV partisipasi' : [icon('file-download'), 'Export CSV Partisipasi'], `/api${path}/export`, 'hai-participation.csv', signal);
+        const list = el('div', { class: 'kol-list stack' },
+                el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
+                table(['No', 'Nama KOL', 'Hari Program', 'Total Check-in', 'Persentase Check-in', 'Check-in Terakhir', 'Status', 'Detail'], rows), paging);
+        if (reports) return [caption, exportControl, filters, list];
+        exportControl.classList.add('participation-export');
+        return el('div', { class: 'admin-participation stack' },
+            el('div', { class: 'participation-header' }, caption, exportControl), filters, list);
+    }, signal);
 }
 
 function ruleForm(context, rule, refresh) {
     const { api, signal } = context;
-    return mutationForm({ api, path: `/admin/point-rules${rule ? `/${rule.id}` : ''}`, method: rule ? 'PUT' : 'POST', signal, idempotent: true, label: 'Terbitkan versi aturan', fields: [
-        inputField('event_type', 'Event Phase 1', { value: rule?.event_type, options: (rule ? [rule.event_type] : eventTypes).map((event) => [event, event]) }), inputField('points', 'Poin', { type: 'number', value: rule?.points, min: 0, max: 1000000, step: 1 }), checkField('ranking_eligible', 'Eligible leaderboard', { checked: rule?.ranking_eligible }), reasonField(),
-    ], body: (values) => ({ ...values, points: Number(values.points) }), confirm: 'Terbitkan versi baru dan tutup aturan aktif event ini? Master misi mengikuti nilai baru; ledger dan assignment lama tetap memakai snapshotnya.', onSuccess: refresh });
+    const name = rule
+        ? inputField('event_type', 'Nama aturan poin', { value: missionTypeLabels[rule.event_type] ?? rule.event_type, readOnly: true })
+        : inputField('event_type', 'Aturan Poin', { maxlength: 100, placeholder: 'Contoh: Instagram Reels',
+            help: `Nama aturan: ${eventTypes.map(event => missionTypeLabels[event] ?? event).join(', ')}.` });
+    return mutationForm({ api, path: `/admin/point-rules${rule ? `/${rule.id}` : ''}`, method: rule ? 'PUT' : 'POST', signal, idempotent: true, label: 'Simpan Perubahan', fields: [
+        name, inputField('points', 'Nilai poin', { type: 'number', value: rule?.points, min: 0, max: 1000000, step: 1 }), checkField('ranking_eligible', 'Eligible leaderboard', { checked: rule?.ranking_eligible }),
+    ], body: values => {
+        const entered = values.event_type.trim().toLowerCase();
+        const event = rule?.event_type ?? eventTypes.find(key => key === entered || (missionTypeLabels[key] ?? key).toLowerCase() === entered);
+        if (!event) throw new Error('Nama aturan poin tidak dikenali. Gunakan salah satu nama aturan yang tercantum.');
+        return { event_type: event, points: Number(values.points), ranking_eligible: values.ranking_eligible };
+    },
+    confirm: 'Simpan versi baru? Misi dengan aturan dinamis memakai nilai terbaru saat approval. Reward published mission lama dan transaksi historis dipertahankan.', onSuccess: refresh });
 }
 
 export function adminPoints(context) {
     const { api, signal, params, selected } = context;
-    return [params.has('member') ? [hashLink('Pilih KOL lain', '/admin/points', Object.fromEntries([...params].filter(([key]) => !['member', 'ledger_page'].includes(key)))), section('Enrollment terpilih', el('p', {}, params.get('member')), el('p', {}, 'Waktu transaksi ditampilkan dalam UTC.')), walletPanel({ ...context, path: `/admin/program-members/${params.get('member')}`, admin: true, timezone: 'UTC' })]
-        : section('Pilih wallet KOL · seluruh program', collection(api, '/admin/program-members', (member) => [member.user.name, member.program.name, hashLink('Buka ledger', '/admin/points', { ...Object.fromEntries(params), member: member.id })], { signal, headers: ['KOL', 'Program', 'Ledger'], page: params.get('page') ?? 1 })),
-        selected ? leaderboardPanel({ ...context, path: `/admin/programs/${selected.id}`, routePath: '/admin/points', key: 'program' }) : null,
-        section('Aturan poin Phase 1', disclosure('Buat versi aturan', ruleForm(context, null, context.refresh)),
-            collection(api, '/admin/point-rules', (rule, reload) => eventTypes.includes(rule.event_type) ? el('article', { class: 'list-row stack' }, el('h3', {}, rule.event_type), facts([['Poin', number(rule.points)], ['Ranking', rule.ranking_eligible ? 'Eligible' : 'Tidak'], ['Status', rule.is_active ? 'Aktif' : 'Riwayat'], ['Efektif mulai (UTC)', date(rule.effective_from, 'UTC', true)], ['Efektif sampai (UTC)', rule.effective_until ? date(rule.effective_until, 'UTC', true) : 'Terbuka']]),
-                rule.is_active ? [disclosure('Versi aturan baru', ruleForm(context, rule, reload)), disclosure('Retire aturan', mutationForm({ api, path: `/admin/point-rules/${rule.id}`, method: 'DELETE', signal, fields: [reasonField()], label: 'Retire versi aturan', confirm: 'Retire aturan aktif? Event baru membutuhkan konfigurasi kembali; check-in/misi dapat ditolak sampai aturan baru tersedia.', onSuccess: reload }))] : null,
-            ) : el('p', {}, 'Aturan di luar Phase 1 disembunyikan.'), { signal, page: params.get('rule_page') ?? 1, pageKey: 'rule_page' })),
-    ];
+    const view = ['rules', 'leaderboard'].includes(params.get('view')) ? params.get('view') : 'ledger';
+    const navigation = el('nav', { class: 'points-tabs', 'aria-label': 'Points & Leaderboard' }, [['ledger', 'Ledger'], ['leaderboard', 'Leaderboard'], ['rules', 'Aturan Poin']].map(([value, label]) => {
+        const link = hashLink(label, '/admin/points', { ...Object.fromEntries([...params].filter(([key]) => ['program', 'program_page', 'member'].includes(key))), view: value === 'ledger' ? '' : value });
+        if (view === value) link.setAttribute('aria-current', 'page');
+        return link;
+    }));
+    const caption = el('p', { class: 'points-caption' }, view === 'rules' ? 'Kelola versi aturan poin · ledger dan assignment historis mempertahankan snapshot.' : 'Riwayat poin dan koreksi beralasan · saldo wallet berbeda dari poin ranking.');
+    if (view === 'rules') {
+        const ruleParams = { ...Object.fromEntries([...params].filter(([key]) => ['program', 'program_page', 'rule_page'].includes(key))), view: 'rules' };
+        const saved = () => {
+            showToast('Perubahan aturan poin berhasil disimpan.');
+            navigate(`/admin/points?${new URLSearchParams({ ...ruleParams, rule_page: '1' })}`);
+        };
+        if (params.has('rule')) {
+            const editor = params.get('rule');
+            return el('div', { class: 'admin-points points-rules-page' },
+                caption, el('div', { class: 'points-toolbar' }, navigation),
+                editor === 'new' ? el('div', { class: 'point-rule-editor stack' }, section('Buat versi aturan', ruleForm(context, null, saved)))
+                    : remotePanel(() => api.request(`/admin/point-rules?${new URLSearchParams({ rule: editor })}`, { signal }), result => {
+                        const rule = result.data.find(item => item.id === editor && eventTypes.includes(item.event_type));
+                        if (!rule) return empty('Aturan tidak tersedia. Kembali ke Aturan Poin untuk memilih aturan.');
+                        if (!rule.is_active) return empty('Versi aturan ini sudah menjadi riwayat dan tidak dapat diedit.');
+                        return el('div', { class: 'point-rule-editor stack' },
+                            section('Edit aturan poin', el('div', { class: 'reward-admin-heading' }, el('h3', {}, missionTypeLabels[rule.event_type] ?? rule.event_type), status('active')),
+                                facts([['Efektif mulai (UTC)', date(rule.effective_from, 'UTC', true)], ['Efektif sampai (UTC)', rule.effective_until ? date(rule.effective_until, 'UTC', true) : 'Terbuka']]),
+                                ruleForm(context, rule, saved)));
+                    }, signal));
+        }
+        const rules = remotePanel(() => api.request(`/admin/point-rules?active=1&page=${params.get('rule_page') ?? 1}`, { signal }), (result, refresh) => {
+            const visible = result.data.filter(rule => eventTypes.includes(rule.event_type));
+            const paging = el('nav', { class: 'state-actions', 'aria-label': 'Halaman aturan poin' });
+            for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+                if (result[key]) paging.append(hashLink(label, '/admin/points', { ...ruleParams, rule_page: new URL(result[key], location.origin).searchParams.get('page') }));
+            }
+            return [visible.length ? el('div', { class: 'point-rules-grid' }, visible.map(rule => {
+                const edit = rule.is_active ? hashLink(icon('pencil'), '/admin/points', { ...ruleParams, rule: rule.id })
+                    : el('button', { type: 'button', disabled: true }, icon('pencil'));
+                edit.className = 'button button--secondary mission-icon-action';
+                edit.setAttribute('aria-label', `Edit ${rule.event_type}`);
+                edit.title = rule.is_active ? 'Edit' : 'Edit tidak tersedia untuk versi riwayat';
+                const remove = button(icon('trash'), () => { dialog.showModal(); cancel.focus(); }, 'secondary');
+                remove.classList.add('mission-icon-action');
+                remove.disabled = !rule.is_active;
+                remove.setAttribute('aria-label', `Hapus ${rule.event_type}`);
+                remove.title = rule.is_active ? 'Hapus' : 'Aturan sudah nonaktif; riwayat dipertahankan';
+                const cancel = button('Batal', () => dialog.close(), 'secondary');
+                const dialog = el('dialog', { class: 'auth-dialog point-rule-delete-dialog', 'aria-label': `Hapus aturan ${rule.event_type}` },
+                    el('h2', {}, 'Hapus aturan poin?'),
+                    el('p', {}, `Aturan ${rule.event_type} akan dinonaktifkan. Versi aturan dan transaksi historis tetap disimpan.`),
+                    mutationForm({ api, path: `/admin/point-rules/${rule.id}`, method: 'DELETE', signal, label: 'Hapus',
+                        onSuccess: async () => { dialog.close(); await refresh(); } }), cancel);
+                dialog.addEventListener('cancel', event => { if (dialog.querySelector('form[aria-busy]')) event.preventDefault(); });
+                dialog.addEventListener('close', () => {
+                    const form = dialog.querySelector('form');
+                    form.reset(); delete form.dataset.dirty;
+                    if (!signal?.aborted && remove.isConnected) remove.focus();
+                });
+                const observer = new MutationObserver(() => { cancel.disabled = dialog.querySelector('form').hasAttribute('aria-busy'); });
+                observer.observe(dialog.querySelector('form'), { attributes: true, attributeFilter: ['aria-busy'] });
+                signal?.addEventListener('abort', () => { observer.disconnect(); if (dialog.open) dialog.close(); }, { once: true });
+                return el('article', { class: 'panel stack point-rule-card' },
+                el('div', { class: 'reward-admin-heading' }, el('h2', {}, missionTypeLabels[rule.event_type] ?? rule.event_type), status(rule.is_active ? 'active' : 'Riwayat')),
+                el('p', { class: 'point-rule-value' }, el('strong', {}, number(rule.points)), ' poin'),
+                el('p', { class: 'point-rule-meta' }, rule.ranking_eligible ? 'Eligible leaderboard' : 'Non-ranking'),
+                el('p', { class: 'point-rule-meta' }, `Mulai ${date(rule.effective_from, 'UTC', true)} UTC`),
+                rule.effective_until ? el('p', { class: 'point-rule-meta' }, `Sampai ${date(rule.effective_until, 'UTC', true)} UTC`) : null,
+                el('div', { class: 'point-rule-actions' }, edit, remove), dialog);
+            })) : empty('Belum ada aturan Phase 1 pada halaman ini.'), paging.childNodes.length ? paging : null];
+        }, signal);
+        return el('div', { class: 'admin-points points-rules-page' },
+            caption, el('div', { class: 'points-toolbar' }, navigation, hashLink('Buat versi aturan', '/admin/points', { ...ruleParams, rule: 'new' })), rules);
+    }
+    if (view === 'leaderboard') return el('div', { class: 'admin-points points-leaderboard-page' }, caption, el('div', { class: 'points-toolbar' }, navigation),
+        selected ? leaderboardPanel({ ...context, path: `/admin/programs/${selected.id}`, routePath: '/admin/points', key: 'program' }) : empty('Program belum tersedia.'));
+    if (params.has('member')) return el('div', { class: 'admin-points points-ledger-page' }, caption, el('div', { class: 'points-toolbar' }, navigation),
+        walletPanel({ ...context, path: `/admin/program-members/${params.get('member')}`, admin: true, timezone: 'UTC' }));
+    const search = inputField('q', 'Cari nama KOL', { type: 'search', required: false, value: params.get('q') ?? '', placeholder: 'Cari nama KOL', maxlength: 100 });
+    const searchForm = el('form', { class: 'points-search', role: 'search' }, search.node, icon('search'));
+    searchForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const query = new URLSearchParams(params);
+        query.delete('page');
+        if (search.input.value.trim()) query.set('q', search.input.value.trim()); else query.delete('q');
+        navigate(`/admin/points${query.size ? `?${query}` : ''}`);
+    });
+    const page = params.get('page') ?? '1';
+    const members = remotePanel(() => api.request(`/admin/program-members?page=${page}&q=${encodeURIComponent(params.get('q') ?? '')}`, { signal }), result => {
+        const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman wallet KOL' }, el('p', {}, `Halaman ${number(page)} · ${number(result.data.length)} KOL`));
+        for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
+            if (result[key]) paging.append(hashLink(label, '/admin/points', { ...Object.fromEntries(params), page: new URL(result[key], location.origin).searchParams.get('page') }));
+        }
+        return [el('p', { class: 'points-table-caption' }, 'Pilih KOL untuk melihat wallet dan ledger · seluruh program'),
+            table(['No', 'Nama KOL', 'Program', 'Ledger'], result.data.map((member, index) => [
+                number((result.from ?? ((Number(page) - 1) * (result.per_page ?? 25) + 1)) + index), el('strong', {}, member.user.name), member.program.name,
+                hashLink('Buka ledger', '/admin/points', { ...Object.fromEntries(params), member: member.id }),
+            ])), paging];
+    }, signal);
+    return el('div', { class: 'admin-points points-wallet-picker' }, caption,
+        el('div', { class: 'points-header-actions' }, el('button', { type: 'button', class: 'button button--secondary', disabled: true, title: 'Ekspor ledger belum tersedia dari API.' }, icon('file-download'), 'Ekspor CSV'),
+            el('button', { type: 'button', class: 'button button--primary', disabled: true, title: 'Pilih wallet KOL sebelum melakukan koreksi.' }, '+', 'Koreksi poin')),
+        el('div', { class: 'points-toolbar' }, navigation, searchForm),
+        el('section', { class: 'points-table-card', 'aria-label': 'Pilih wallet KOL' }, members));
 }
 
 export function adminDashboard(context) {
     const { api, selected, signal, params } = context;
     if (!selected) return empty('Master program belum tersedia.');
-    return remotePanel(() => Promise.all([
-        api.request('/admin/program-members', {signal}), api.request('/admin/mission-submissions', {signal}),
-        api.request(`/admin/missions?program_id=${selected.id}`, {signal}), api.request(`/admin/programs/${selected.id}/participation`, {signal}),
-    ]), ([members, submissions, missions, participation]) => [
+    const dashboardPath = `/admin/programs/${selected.id}/dashboard`;
+    return remotePanel(() => api.request(dashboardPath, { signal }), ({ data }) => {
+        let period = 'week', initialTrend = data.checkin_trend, refreshTrend;
+        const controls = el('div', { class: 'participation-status dashboard-trend-period', role: 'group', 'aria-label': 'Periode tren check-in' });
+        for (const [value, label] of [['week', 'Week'], ['month', 'Month']]) {
+            const control = button(label, () => {
+                if (period === value || !refreshTrend) return;
+                period = value;
+                for (const item of controls.children) item.setAttribute('aria-pressed', String(item === control));
+                refreshTrend();
+            }, 'secondary');
+            control.setAttribute('aria-pressed', String(value === period));
+            controls.append(control);
+        }
+        const trend = remotePanel(() => {
+            if (initialTrend) {
+                const checkin_trend = initialTrend;
+                initialTrend = null;
+                return Promise.resolve({ data: { checkin_trend } });
+            }
+            return api.request(`${dashboardPath}?period=${period}&only=checkin_trend`, { signal });
+        }, ({ data: chart }, refresh) => {
+            refreshTrend = refresh;
+            const month = period === 'month';
+            const maximum = Math.max(1, ...chart.checkin_trend.map(day => day.checkins));
+            return [el('p', {}, `Jumlah check-in · ${month ? 30 : 7} hari terakhir · WIB`),
+                el('ol', { class: `checkin-trend${month ? ' checkin-trend--month' : ''}`, 'aria-label': 'Check-in harian program terpilih' }, chart.checkin_trend.map((day, index) => {
+                    const label = `${date(day.date)}: ${number(day.checkins)} check-in`;
+                    return el('li', { class: month && index % 7 !== 0 && index !== 29 ? 'trend-tick--quiet' : '', title: label },
+                        el('strong', {}, number(day.checkins)),
+                        el('div', { class: 'trend-bar', role: 'img', 'aria-label': label },
+                            el('span', { style: `height:${day.checkins / maximum * 100}%` })),
+                        el('span', {}, new Intl.DateTimeFormat('id-ID', { day: 'numeric', ...(month ? {} : { month: 'short' }), timeZone: 'UTC' }).format(new Date(`${day.date}T12:00:00Z`))));
+                }))];
+        }, signal);
+        trend.classList.add('dashboard-trend-body');
+        const trendCard = el('section', { class: 'panel stack' },
+            el('div', { class: 'dashboard-trend-heading' }, el('h2', {}, 'Tren check-in harian'), controls),
+            trend, hashLink('Buka rekap partisipasi', '/admin/participation', Object.fromEntries(params)));
+        return [
+        el('div', { class: 'dashboard-heading' },
+            el('p', { class: 'admin-scope' }, `${date(data.today, data.timezone)} · ${selected.name} · ${data.timezone}`)),
         el('div',{class:'admin-kpis'},
-            kpi('KOL aktif',members.data.filter(member => member.status === 'active').length,'people','Seluruh program · halaman pertama'),
-            kpi('Submission menunggu',submissions.data.length,'missions','Seluruh program · halaman pertama'),
-            kpi('Check-in tercatat',participation.data.reduce((sum,row) => sum + row.checkins,0),'calendar','Program terpilih · halaman pertama'),
-            kpi('Misi published',missions.data.filter(mission => mission.status === 'published').length,'rows','Program terpilih · halaman pertama')),
+            kpi('KOL aktif',data.active_kols,'people','/admin/members',{program:selected.id,kol_status:'active'}),
+            kpi('Submission perlu ditinjau',data.pending_submissions,'missions','/admin/submissions',{program:selected.id}),
+            kpi('Check-in hari ini',data.checkins_today,'calendar','/admin/participation',{program:selected.id}),
+            kpi('Misi jatuh tempo 7 hari',data.missions_due,'rows','/admin/missions',{program:selected.id})),
         el('div',{class:'dashboard-columns'},
-            section('Tingkat check-in harian', dataState({title:'Tren harian belum tersedia',message:'Rekap partisipasi program tersedia melalui laporan.'}),hashLink('Buka rekap partisipasi','/admin/participation',Object.fromEntries(params))),
-            section('Misi jatuh tempo',missions.data.filter(mission => mission.status === 'published').length ? missions.data.filter(mission => mission.status === 'published').slice(0,5).map(mission => el('article',{class:'deadline-row'},el('strong',{},mission.title),el('p',{},date(mission.deadline_at,selected.timezone,true)),el('span',{class:'points-chip'},`${number(mission.point_value)} poin`))) : empty('Belum ada misi published.'),hashLink('Lihat semua','/admin/missions',Object.fromEntries(params)))),
-        section('Antrean review terbaru',el('p',{class:'admin-scope'},'Seluruh program · halaman pertama'),table(['Misi','Tenggat (UTC)','Poin','Status','Review'],submissions.data.map(assignment => [assignment.title,date(assignment.due_at,'UTC',true),number(assignment.point_value),status(assignment.status),hashLink('Review bukti','/admin/submissions',{...Object.fromEntries(params),assignment:assignment.id})])),hashLink('Buka antrean','/admin/submissions',Object.fromEntries(params))),
-        disclosure('Rekap partisipasi',adminParticipation(context)),
-    ],signal);
+            trendCard,
+            section('Misi jatuh tempo',data.due_missions.length ? data.due_missions.map(mission => el('article',{class:'deadline-row'},
+                el('strong',{},mission.title),
+                el('p',{},`Deadline terdekat: ${date(mission.due_at,data.timezone,true)}`),
+                el('div',{class:'submission-tracker'},
+                    el('span',{},`${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
+                    el('progress',{value:mission.submitted_count,max:mission.recipient_count,'aria-label':`Assignment terkirim untuk ${mission.title}`}))))
+                : empty('Tidak ada misi jatuh tempo dalam 7 hari.'),hashLink('Lihat semua','/admin/missions',Object.fromEntries(params)))),
+        section('Antrean review terbaru',table(['Misi','Tenggat','Status','Review'],data.review_queue.map(assignment => [assignment.title,date(assignment.due_at,data.timezone,true),status(assignment.status),hashLink('Review bukti','/admin/submissions',{...Object.fromEntries(params),assignment:assignment.id})])),hashLink('Buka antrean','/admin/submissions',Object.fromEntries(params))),
+        ];
+    },signal);
 }
 
-function kpi(label,value,glyph,scope) {
-    return el('section',{class:'panel admin-kpi'},el('span',{class:'entry-icon'},icon(glyph)),el('h2',{},label),el('strong',{class:'metric'},number(value)),el('p',{},scope));
+function kpi(label,value,glyph,path,params) {
+    const card = hashLink([icon(glyph),el('h2',{},label),el('strong',{class:'metric'},number(value))],path,params);
+    card.className = 'panel admin-kpi';
+    return card;
 }
 
-export function adminProfile({ api, signal }) {
-    return remotePanel(() => api.request('/me', { signal }), ({ data }) => section('Akun Operational Admin', facts([['Nama', data.name], ['Email', data.email], ['Role', data.role]]), el('p', {}, 'API belum menyediakan perubahan profil atau credential Admin. Hubungi pengelola akun melalui proses administrasi terpercaya.')), signal);
+export function adminProfile({ api, signal, onAccountChange }) {
+    const passwordField = (name, label, autocomplete, attributes = {}) => {
+        const field = inputField(name, label, { type: 'password', maxlength: 72, autocomplete, ...attributes });
+        field.node.classList.add('admin-password-field');
+        field.node.append(passwordToggle(field.input));
+        return field;
+    };
+    return remotePanel(() => api.request('/me', { signal }), ({ data }) => {
+        const passwordFields = [passwordField('current_password', 'Kata sandi saat ini', 'current-password', { maxlength: 255 }),
+            passwordField('password', 'Kata sandi baru', 'new-password', { minlength: 8, help: passwordHint }),
+            passwordField('password_confirmation', 'Konfirmasi kata sandi baru', 'new-password')];
+        bindPasswordValidation(passwordFields[1], passwordFields[2]);
+        const profilePanel = section('Profil', mutationForm({ api, path: '/admin/account', method: 'PATCH', signal, label: 'Simpan Perubahan', notify: null,
+            fields: [inputField('name', 'Nama Admin', { value: data.name, maxlength: 255, autocomplete: 'name' }),
+                inputField('email', 'Email', { type: 'email', value: data.email, maxlength: 255, autocomplete: 'email', spellcheck: 'false' })],
+            onSuccess: ({ data: updated }) => onAccountChange(updated),
+        }));
+        const passwordPanel = section('Password', mutationForm({ api, path: '/admin/account/password', method: 'PATCH', signal, label: 'Ubah Password', notify: null,
+            fields: passwordFields,
+            successMessage: 'Kata sandi berhasil diperbarui.',
+            body: values => {
+                const error = passwordError(values.password, values.password_confirmation);
+                if (error) throw new Error(error);
+                return values;
+            },
+            onSuccess: () => passwordFields.forEach(({ input }) => { input.value = ''; }),
+        }));
+        passwordPanel.hidden = true;
+        const tabs = [['Profil', 'profile', profilePanel], ['Password', 'lock', passwordPanel]].map(([label, glyph, panel], index) => {
+            const tab = el('button', { type: 'button', role: 'tab', id: `admin-settings-tab-${index}`, 'aria-controls': `admin-settings-panel-${index}`,
+                'aria-selected': index === 0 ? 'true' : 'false', tabindex: index === 0 ? '0' : '-1' }, icon(glyph), el('span', {}, label));
+            panel.id = `admin-settings-panel-${index}`;
+            panel.setAttribute('role', 'tabpanel');
+            panel.setAttribute('aria-labelledby', tab.id);
+            tab.addEventListener('click', () => {
+                tabs.forEach((item, position) => {
+                    item.setAttribute('aria-selected', item === tab ? 'true' : 'false');
+                    item.tabIndex = item === tab ? 0 : -1;
+                    [profilePanel, passwordPanel][position].hidden = item !== tab;
+                });
+            });
+            return tab;
+        });
+        const tablist = el('div', { class: 'admin-settings-tabs', role: 'tablist', 'aria-label': 'Pengaturan akun' }, tabs);
+        tablist.addEventListener('keydown', (event) => {
+            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            const next = tabs[(tabs.indexOf(document.activeElement) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            next.click();
+            next.focus();
+        });
+        return el('div', { class: 'admin-settings' },
+            tablist, profilePanel, passwordPanel,
+        );
+    }, signal);
 }

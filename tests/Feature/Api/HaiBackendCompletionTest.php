@@ -33,21 +33,20 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->assertSame('+6281234567890', IndonesianPhone::normalize($phone));
     }
 
-    public function test_intake_rejects_foreign_and_duplicate_phone_and_ignores_elevation(): void
+    public function test_retired_intake_rejects_every_payload_without_creating_an_account(): void
     {
         $this->actingAs($this->admin());
         $payload = ['name' => 'Synthetic KOL', 'email' => 'first@example.test', 'phone' => '081234567890',
             'role' => User::OPERATIONAL_ADMIN, 'status' => 'active'];
-        $id = $this->postJson('/api/admin/member-accounts', $payload)->assertCreated()->assertJsonPath('data.role', 'member')
-            ->assertJsonPath('data.status', 'inactive')->json('data.id');
-        $this->postJson('/api/admin/member-accounts', array_replace($payload, ['email' => 'second@example.test', 'phone' => '+6281234567890']))->assertConflict();
+        $this->postJson('/api/admin/member-accounts', $payload)->assertNotFound();
+        $this->postJson('/api/admin/member-accounts', array_replace($payload, ['email' => 'second@example.test', 'phone' => '+6281234567890']))->assertNotFound();
         foreach (['+14155550123', '0212345678', '+62081234567890', 'abc', '006281234567890'] as $phone) {
-            $this->postJson('/api/admin/member-accounts', array_replace($payload, ['email' => 'second@example.test', 'phone' => $phone]))->assertUnprocessable();
+            $this->postJson('/api/admin/member-accounts', array_replace($payload, ['email' => 'second@example.test', 'phone' => $phone]))->assertNotFound();
         }
-        $user = User::query()->where('public_id', $id)->firstOrFail();
-        $this->assertSame('+6281234567890', $user->phone_e164);
+        $this->assertDatabaseMissing('users', ['email' => 'first@example.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'second@example.test']);
         $this->postJson('/api/register', $payload)->assertNotFound();
-        $this->postJson('/register', $payload)->assertNotFound();
+        $this->postJson('/register', $payload)->assertMethodNotAllowed();
     }
 
     public function test_closed_activation_requires_profile_consent_and_credits_onboarding_once(): void
@@ -58,7 +57,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->postJson('/api/activation/session', $payload)->assertOk();
         $this->getJson('/api/member/profile')->assertUnauthorized();
         $this->getJson('/api/activation/policies')->assertOk();
-        $completion = ['name' => 'Verified KOL', 'password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123',
+        $completion = ['name' => 'Verified KOL', 'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
             'consents' => ['program_terms' => 'v1', 'progress_data' => 'v1']];
         $this->postJson('/api/activation/completion', array_replace($completion, ['consents' => ['program_terms' => 'old']]))->assertConflict();
         $this->postJson('/api/activation/completion', $completion)->assertNoContent();
@@ -67,7 +66,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->assertDatabaseHas('program_members', ['id' => $member->id, 'status' => 'active']);
         $this->assertDatabaseHas('point_transactions', ['program_member_id' => $member->id, 'event_type' => 'onboarding', 'points_delta' => 50, 'ranking_eligible' => false]);
         $this->assertSame(1, DB::table('point_transactions')->where('event_type', 'onboarding')->count());
-        $this->postJson('/api/login', ['email' => $member->user->email, 'password' => 'SyntheticPassword123'])->assertOk();
+        $this->postJson('/api/login', ['email' => $member->user->email, 'password' => 'SyntheticPassword123!'])->assertOk();
     }
 
     public function test_defaults_and_admin_point_configuration_versioning_preserve_ledger_snapshot(): void
@@ -102,6 +101,39 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->postJson('/api/admin/point-rules', ['event_type' => 'onboarding', 'points' => 50, 'ranking_eligible' => true,
             'reason' => 'PIC may change eligibility for future events', 'idempotency_key' => 'onboarding-ranking'])->assertCreated();
         $this->assertTrue(PointRules::snapshot('onboarding')['ranking_eligible']);
+    }
+
+    public function test_point_rule_actions_preserve_required_policies_fixed_rewards_and_ledger(): void
+    {
+        $member = $this->member();
+        $admin = $this->admin();
+        $snapshot = PointRules::snapshot('instagram_story');
+        $transaction = PointRules::credit($member->id, $snapshot, 'rule-actions-history', '2026-11-27', $admin->id);
+        $mission = $this->insert('missions', ['program_id' => $member->program_id, 'title' => 'Fixed mission',
+            'type' => 'story', 'brief' => 'Mission brief', 'point_value' => 100, 'point_event' => 'instagram_story',
+            'status' => 'published', 'deadline_at' => '2026-12-03 12:00:00',
+            'evidence_requirements_json' => json_encode(['mode' => 'link', 'late_submission_allowed' => false,
+                'late_revision_allowed' => false, 'fixed_approved_points' => 100], JSON_THROW_ON_ERROR)]);
+        $base = '/api/admin/point-rules';
+        $this->actingAs($admin)->getJson($base.'?rule='.$snapshot['rule_public_id'])->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $snapshot['rule_public_id']);
+        foreach (['onboarding', 'daily_checkin', 'referral_bonus'] as $event) {
+            $required = PointRules::snapshot($event);
+            $this->deleteJson($base.'/'.$required['rule_public_id'], ['reason' => 'Must remain available'])->assertConflict();
+            $this->assertSame($required['rule_id'], PointRules::snapshot($event)['rule_id']);
+        }
+        $new = $this->putJson($base.'/'.$snapshot['rule_public_id'], ['event_type' => 'instagram_story',
+            'points' => 70, 'ranking_eligible' => true, 'reason' => 'New policy version', 'idempotency_key' => 'rule-actions-update'])
+            ->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('missions', ['id' => $mission->id, 'point_value' => 100]);
+        $this->deleteJson($base.'/'.$new, ['reason' => 'Used by published mission'])->assertConflict();
+        DB::table('missions')->where('id', $mission->id)->update(['status' => 'archived']);
+        $this->deleteJson($base.'/'.$new, ['reason' => 'Required content policy'])->assertConflict();
+        $this->assertDatabaseHas('point_rules', ['public_id' => $new, 'is_active' => true]);
+        $this->assertDatabaseHas('point_rules', ['id' => $snapshot['rule_id']]);
+        $this->assertDatabaseHas('point_transactions', ['id' => $transaction->id, 'points_delta' => $snapshot['points'],
+            'snapshot_json' => $transaction->snapshot_json]);
+        $this->assertDatabaseCount('point_transactions', 1);
     }
 
     public function test_reversal_corrects_wallet_and_historical_ranking_and_retries_once(): void
@@ -231,6 +263,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
     public function test_mission_draft_forbidden_types_rejection_and_insights_require_approved_parent(): void
     {
         $member = $this->member();
+        DB::table('programs')->where('id', $member->program_id)->update(['status' => 'active']);
         $this->consent($member, 'program_terms');
         $payload = $this->missionPayload($member, 'instagram_story');
         $this->actingAs($this->admin());
@@ -238,12 +271,12 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
             $this->postJson('/api/admin/missions', array_replace($payload, ['type' => $type]))->assertUnprocessable();
         }
         $draft = $this->postJson('/api/admin/missions', array_replace($payload, ['status' => 'draft']))->assertCreated()->json('data.id');
-        $this->postJson('/api/admin/missions/'.$draft.'/assignments', ['program_member_id' => $member->public_id, 'due_at' => now()->addDay()->toIso8601String()])->assertConflict();
+        $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $draft)->value('id'))->count());
         $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights'))->assertUnprocessable();
         [$parent, $assignment] = $this->assignedMission($member, 'instagram_story');
         $insights = $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights') + ['parent_mission_id' => $parent])
             ->assertCreated()->json('data.id');
-        $this->postJson('/api/admin/missions/'.$insights.'/assignments', ['program_member_id' => $member->public_id, 'due_at' => now()->addDay()->toIso8601String()])->assertConflict();
+        $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $insights)->value('id'))->count());
         $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$assignment->public_id.'/submissions')->assertCreated()->json('data.id');
         $this->actingAs($this->admin())->postJson('/api/admin/mission-assignments/'.$assignment->public_id.'/submissions/'.$submission.'/review',
             ['decision' => 'rejected', 'comment' => 'Does not meet requirements'])->assertNoContent();
@@ -329,7 +362,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->postJson('/api/activation/session', $payload)->assertOk();
         $this->getJson('/api/activation/agreements')->assertOk()->assertJsonPath('data.0.id', $document)->assertJsonMissingPath('data.0.private_file_key');
         $this->get('/api/activation/agreements/'.$document.'/download')->assertOk();
-        $completion = ['name' => 'Activated KOL', 'password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123',
+        $completion = ['name' => 'Activated KOL', 'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
             'consents' => ['program_terms' => 'v1']];
         $this->postJson('/api/activation/completion', $completion)->assertConflict();
         $this->assertDatabaseCount('user_consents', 0);
@@ -385,13 +418,15 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->assertDatabaseHas('mission_assignments', ['id' => $insightsAssignment->id, 'status' => 'cancelled']);
         $this->assertSame(4, DB::table('point_transactions')->count());
         $future = $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights') + ['parent_mission_id' => $parent])->assertCreated()->json('data.id');
-        $this->postJson('/api/admin/missions/'.$future.'/assignments', ['program_member_id' => $member->public_id, 'due_at' => now()->addDay()->toIso8601String()])->assertConflict();
+        $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $future)->value('id'))->count());
     }
 
     private function missionPayload($member, string $event): array
     {
         return ['program_id' => $member->program->public_id, 'title' => 'Synthetic mission', 'type' => $event,
-            'brief' => 'Synthetic business test.', 'deadline_at' => now()->addDay()->toIso8601String(), 'status' => 'published',
+            'brief' => 'Synthetic business test.', 'publish_at' => now()->toIso8601String(),
+            'assignment_end_at' => now()->addDays(2)->toIso8601String(), 'mission_duration_days' => 1,
+            'status' => 'published',
             'evidence' => ['mode' => 'none', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
     }
 
@@ -434,12 +469,14 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
 
     private function assignedMission($member, string $event, ?string $parent = null): array
     {
+        DB::table('programs')->where('id', $member->program_id)->update(['status' => 'active']);
         $id = $this->actingAs($this->admin())->postJson('/api/admin/missions', $this->missionPayload($member, $event) + ['parent_mission_id' => $parent])
             ->assertCreated()->json('data.id');
-        $this->postJson('/api/admin/missions/'.$id.'/assignments', ['program_member_id' => $member->public_id, 'due_at' => now()->addDay()->toIso8601String()])->assertCreated();
         $missionId = DB::table('missions')->where('public_id', $id)->value('id');
+        $assignment = DB::table('mission_assignments')->where('mission_id', $missionId)->where('program_member_id', $member->id)->first();
+        $this->assertNotNull($assignment);
 
-        return [$id, DB::table('mission_assignments')->where('mission_id', $missionId)->first()];
+        return [$id, $assignment];
     }
 
     private function approveMission($member, object $assignment): string

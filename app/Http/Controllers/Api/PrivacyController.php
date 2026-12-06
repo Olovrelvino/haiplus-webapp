@@ -8,8 +8,11 @@ use App\Models\User;
 use App\Support\AuditLog;
 use App\Support\MemberConsent;
 use App\Support\PrivateMedia;
+use App\Support\PersonalDataCsv;
+use App\Support\TrackerAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PrivacyController extends Controller
 {
@@ -26,7 +29,7 @@ class PrivacyController extends Controller
         };
         $data = $request->validate($rules);
         DB::transaction(function () use ($request, $member, $kind, $entry, $data): void {
-            ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
+            $member = ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
             $user = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             abort_unless($user->role === User::MEMBER && $user->status === 'active', 403);
             foreach (['program_terms', 'progress_data'] as $type) {
@@ -34,6 +37,14 @@ class PrivacyController extends Controller
             }
             $record = DB::table(self::TABLES[$kind])->where('program_member_id', $member->id)->where('public_id', $entry)->lockForUpdate()->first();
             abort_if(! $record, 404);
+            if (in_array($kind, ['weights', 'photos'], true)) {
+                $field = $kind === 'weights' ? 'measured_on' : 'captured_on';
+                TrackerAccess::validateDate($member, $field, $data[$field]);
+                if ($kind === 'weights' && DB::table('weight_entries')->where('program_member_id', $member->id)
+                    ->where('measured_on', $data['measured_on'])->where('id', '!=', $record->id)->exists()) {
+                    throw ValidationException::withMessages(['measured_on' => 'Weight has already been recorded for this date.']);
+                }
+            }
             DB::table(self::TABLES[$kind])->where('id', $record->id)->update($data);
             AuditLog::record($request->user()->id, 'tracker.corrected', $kind, $record->id, 'Member requested correction.', [], ['fields' => array_keys($data)]);
         }, 3);
@@ -96,8 +107,9 @@ class PrivacyController extends Controller
             ->where('type', 'export')->where('status', 'completed')->exists(), 404);
         AuditLog::record($request->user()->id, 'privacy.exported', 'program_member', $member->id, 'Owner data download.', [], []);
 
-        return response()->streamJson([
-            'profile' => ['id' => $request->user()->public_id] + $request->user()->only(['name', 'email', 'phone', 'display_name', 'instagram_handle', 'tiktok_handle']),
+        return PersonalDataCsv::download([
+            'profile' => [['id' => $request->user()->public_id] + $request->user()->only(['name', 'email', 'phone', 'display_name', 'instagram_handle', 'tiktok_handle'])],
+            'initial_measurements' => [$member->only(['initial_weight_kg', 'initial_height_cm'])],
             'weights' => DB::table('weight_entries')->where('program_member_id', $member->id)->select('public_id as id', 'measured_on', 'weight_kg')->cursor(),
             'activities' => DB::table('activity_logs')->where('program_member_id', $member->id)->select('public_id as id', 'activity_type', 'activity_date', 'duration_minutes', 'notes')->cursor(),
             'photos' => DB::table('progress_photos')->where('program_member_id', $member->id)->select('public_id as id', 'captured_on', 'angle')->cursor(),
@@ -111,7 +123,7 @@ class PrivacyController extends Controller
                 ->select('public_id as id', 'status', 'bonus_points', 'candidate_joined_at', 'created_at')->cursor(),
             'reward_claims' => DB::table('reward_claims')->where('program_member_id', $member->id)
                 ->select('public_id as id', 'points_spent', 'status', 'claimed_at', 'fulfilled_at')->cursor(),
-        ], headers: ['Content-Disposition' => 'attachment; filename="hai-personal-data.json"']);
+        ], 'hai-data-pribadi-program-'.$member->public_id.'-'.now()->format('Y-m-d').'.csv');
     }
 
     public function exportPhoto(Request $request, string $membership, string $privacy, string $photo)

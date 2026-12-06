@@ -35,8 +35,8 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
 
     private function completion(array $extra = []): array
     {
-        return $extra + ['name' => 'Completed KOL', 'password' => 'SyntheticPassword123',
-            'password_confirmation' => 'SyntheticPassword123', 'consents' => ['program_terms' => 'v1']];
+        return $extra + ['name' => 'Completed KOL', 'password' => 'SyntheticPassword123!',
+            'password_confirmation' => 'SyntheticPassword123!', 'consents' => ['program_terms' => 'v1']];
     }
 
     private function start(string $token): void
@@ -167,7 +167,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $this->assertSame('+6281234567890', $user->phone_e164);
         $this->assertNull($user->phone_verified_at);
         $this->assertSame(1, (int) $user->auth_version);
-        $this->assertTrue(Hash::check('SyntheticPassword123', $user->password));
+        $this->assertTrue(Hash::check('SyntheticPassword123!', $user->password));
         $this->assertContains(password_get_info($user->password)['algoName'], ['bcrypt', 'argon2id']);
         $this->assertDatabaseMissing('sessions', ['id' => 'old-fixture-session']);
         $this->assertNull($this->app['session']->get('account_grant'));
@@ -176,7 +176,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $this->postJson('/api/activation/session', ['invitation_token' => $token])->assertForbidden();
         $this->assertSame(1, DB::table('point_transactions')->where('event_type', 'onboarding')->count());
         $this->assertSame(50, (int) DB::table('point_transactions')->sum('points_delta'));
-        $this->postJson('/api/login', ['email' => $user->email, 'password' => 'SyntheticPassword123'])->assertOk()->assertJsonPath('data.role', 'member');
+        $this->postJson('/api/login', ['email' => $user->email, 'password' => 'SyntheticPassword123!'])->assertOk()->assertJsonPath('data.role', 'member');
     }
 
     public function test_missing_legal_policy_point_policy_and_short_password_cannot_partially_activate(): void
@@ -253,8 +253,9 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $before = $member->user->only(['password', 'phone_e164', 'auth_version']);
         foreach (['/api/register', '/register', '/api/activation/otp', '/api/activation/verification',
             '/api/account-recovery', '/api/member/phone-change', '/forgot-password', '/reset-password'] as $path) {
-            $this->postJson($path, ['phone' => '081234567890', 'code' => '123456'])->assertNotFound();
-            $this->actingAs($member->user)->postJson($path)->assertNotFound();
+            $expected = $path === '/register' ? 405 : 404;
+            $this->postJson($path, ['phone' => '081234567890', 'code' => '123456'])->assertStatus($expected);
+            $this->actingAs($member->user)->postJson($path)->assertStatus($expected);
         }
         $this->withSession(['account_grant' => ['user_id' => $member->user_id, 'membership_id' => null,
             'purpose' => 'recovery', 'auth_version' => 0, 'expires' => now()->addMinutes(15)->timestamp]])

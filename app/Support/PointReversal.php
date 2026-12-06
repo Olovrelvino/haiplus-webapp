@@ -13,7 +13,7 @@ final class PointReversal
         $source = DB::table('point_transactions')->where('program_member_id', $member->id)->where('public_id', $transaction)->lockForUpdate()->first();
         abort_if(! $source, 404);
         abort_unless(in_array($source->event_type, ['onboarding', 'daily_checkin', 'mission_approved', 'weekly_reflection',
-            'healthy_habit_challenge', 'instagram_story', 'instagram_reels_tiktok', 'content_insights', 'referral_bonus'], true)
+            'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'instagram_reels_tiktok', 'content_insights', 'referral_bonus'], true)
             && $source->points_delta > 0 && $source->reversal_of_id === null, 409);
         $prior = DB::table('point_transactions')->where('reversal_of_id', $source->id)->first();
         if ($prior) {

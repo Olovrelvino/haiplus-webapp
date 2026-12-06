@@ -15,6 +15,57 @@ function fixture(responses) {
     return { api, calls };
 }
 
+test('multipart upload reports real progress and preserves CSRF, credentials, validation and cancellation', async () => {
+    const originalXhr = globalThis.XMLHttpRequest;
+    const originalLocation = globalThis.location;
+    const sent = [];
+    class Upload {
+        upload = {};
+        headers = {};
+        open(method, url) { this.method = method; this.responseURL = url; }
+        setRequestHeader(name, value) { this.headers[name] = value; }
+        getResponseHeader(name) { return name === 'Content-Type' ? 'application/json' : null; }
+        send(body) { this.body = body; sent.push(this); }
+        abort() { this.onabort(); }
+        respond(status, body) { this.status = status; this.responseText = JSON.stringify(body); this.onload(); }
+    }
+    globalThis.XMLHttpRequest = Upload;
+    globalThis.location = { origin: 'https://hai.test' };
+    try {
+        const { api } = fixture([new Response(null, { status: 204 }), new Response(null, { status: 204 }), new Response(null, { status: 204 })]);
+        const body = new FormData();
+        body.append('screenshot[]', new Blob(['proof'], { type: 'image/png' }));
+        const progress = [];
+        const request = api.request('/member/programs/fixture/mission-assignments/fixture/submissions', {
+            method: 'POST', body, onUploadProgress: event => progress.push(event),
+        });
+        await new Promise(resolve => setImmediate(resolve));
+        const xhr = sent[0];
+        assert.equal(xhr.headers['X-XSRF-TOKEN'], 'first=');
+        assert.equal(xhr.headers.Accept, 'application/json');
+        assert.equal(xhr.headers['Content-Type'], undefined);
+        assert.equal(xhr.withCredentials, true);
+        assert.equal(xhr.body, body);
+        xhr.upload.onprogress({ loaded: 25, total: 100, lengthComputable: true });
+        xhr.respond(422, { errors: { 'screenshot.0': ['Invalid screenshot.'] } });
+        await assert.rejects(request, error => error.status === 422 && error.errors['screenshot.0'][0] === 'Invalid screenshot.');
+        assert.deepEqual(progress, [{ loaded: 25, total: 100 }]);
+        const controller = new AbortController();
+        const aborted = api.request('/member/upload', { method: 'POST', body, signal: controller.signal, onUploadProgress() {} });
+        await new Promise(resolve => setImmediate(resolve));
+        controller.abort();
+        await assert.rejects(aborted, error => error.name === 'AbortError');
+        const redirected = api.request('/member/upload', { method: 'POST', body, onUploadProgress() {} });
+        await new Promise(resolve => setImmediate(resolve));
+        sent[2].responseURL = 'https://other.test/redirect';
+        sent[2].respond(200, {});
+        await assert.rejects(redirected, error => error.status === 0);
+    } finally {
+        if (originalXhr === undefined) delete globalThis.XMLHttpRequest; else globalThis.XMLHttpRequest = originalXhr;
+        if (originalLocation === undefined) delete globalThis.location; else globalThis.location = originalLocation;
+    }
+});
+
 test('decodes XSRF cookie without corrupting plus signs; malformed and absent cookies fail closed', () => {
     assert.equal(xsrfToken('other=1; XSRF-TOKEN=abc%2B%3D; next=1'), 'abc+=');
     assert.equal(xsrfToken('XSRF-TOKEN=abc+def'), 'abc+def');

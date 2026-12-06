@@ -22,6 +22,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-program-members', fn (User $user) => $user->role === User::OPERATIONAL_ADMIN && $user->canAccessHai());
 
         RateLimiter::for('hai-csrf', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
+        RateLimiter::for('hai-registration', fn (Request $request) => [
+            Limit::perMinute(10)->by('registration-ip:'.$request->ip()),
+            Limit::perHour(30)->by('registration-session:'.$request->session()->getId()),
+        ]);
         RateLimiter::for('hai-invitations', fn (Request $request) => Limit::perMinute(5)->by($request->user()?->id ?? $request->ip()));
         RateLimiter::for('hai-activation', function (Request $request): array {
             $token = $request->input('invitation_token');

@@ -48,6 +48,14 @@ class InAppNotificationController extends Controller
         }, 3);
     }
 
+    public function readAll(Request $request, string $membership): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+        $this->query($member->id)->whereNull('read_at')->update(['read_at' => now()]);
+
+        return response()->json(['unread_count' => 0]);
+    }
+
     public function preferences(Request $request, string $membership): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);

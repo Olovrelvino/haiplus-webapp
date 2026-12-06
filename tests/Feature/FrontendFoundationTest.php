@@ -18,4 +18,21 @@ class FrontendFoundationTest extends TestCase
             ->assertSee('/build/assets/app-', false)
             ->assertDontSee('Laravel has an incredibly rich ecosystem');
     }
+
+    public function test_auth_shortcuts_and_phase_one_policy_pages_are_accessible(): void
+    {
+        $this->get('/login')->assertRedirect('/#/login');
+        $this->get('/register')->assertRedirect('/#/register');
+        $this->postJson('/login')->assertMethodNotAllowed();
+        $this->postJson('/register')->assertMethodNotAllowed();
+
+        foreach (['ketentuan-program', 'data-progres', 'leaderboard'] as $slug) {
+            $this->get("/kebijakan/{$slug}")
+                ->assertOk()
+                ->assertSee('HAI+', false)
+                ->assertSee('Catatan pra-rilis', false);
+        }
+
+        $this->get('/kebijakan/tidak-ada')->assertNotFound();
+    }
 }

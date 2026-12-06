@@ -32,9 +32,43 @@ export function xsrfToken(cookie) {
 
 export function createApiClient({ fetch: send = globalThis.fetch, cookie = () => document.cookie, onUnauthorized = () => {} } = {}) {
     let csrfRequest;
+    let serverClock;
+
+    const serverNow = () => serverClock ? new Date(serverClock.time + performance.now() - serverClock.received) : null;
+
+    function upload(path, options) {
+        return new Promise((resolve, reject) => {
+            if (options.signal?.aborted) { reject(options.signal.reason); return; }
+            const target = new URL(`/api${path}`, location.origin);
+            const xhr = new XMLHttpRequest();
+            const abort = () => xhr.abort();
+            const cleanup = () => options.signal?.removeEventListener('abort', abort);
+            xhr.open(options.method, target.href);
+            xhr.withCredentials = true;
+            xhr.timeout = 120000;
+            xhr.setRequestHeader('Cache-Control', 'no-store');
+            Object.entries(options.headers).forEach(([name, value]) => { if (value != null) xhr.setRequestHeader(name, value); });
+            xhr.upload.onprogress = event => options.onUploadProgress({ loaded: event.loaded, total: event.lengthComputable ? event.total : null });
+            xhr.onload = () => {
+                cleanup();
+                if (!xhr.status || xhr.responseURL !== target.href) { reject(new ApiError(0)); return; }
+                const headers = new Headers();
+                for (const name of ['Content-Type', 'Date', 'Retry-After']) {
+                    const value = xhr.getResponseHeader(name);
+                    if (value) headers.set(name, value);
+                }
+                resolve(new Response(xhr.responseText || null, { status: xhr.status, headers }));
+            };
+            xhr.onerror = xhr.ontimeout = () => { cleanup(); reject(new ApiError(0)); };
+            xhr.onabort = () => { cleanup(); reject(options.signal?.reason ?? new DOMException('Upload dibatalkan.', 'AbortError')); };
+            options.signal?.addEventListener('abort', abort, { once: true });
+            try { xhr.send(options.body); } catch (error) { cleanup(); reject(error); }
+        });
+    }
 
     async function transport(path, options) {
         try {
+            if (options.onUploadProgress && options.body instanceof FormData) return await upload(path, options);
             return await send(`/api${path}`, {
                 ...options,
                 credentials: 'include',
@@ -59,7 +93,7 @@ export function createApiClient({ fetch: send = globalThis.fetch, cookie = () =>
         return csrfRequest;
     }
 
-    async function request(path, { method = 'GET', body, signal, responseType = 'json' } = {}) {
+    async function request(path, { method = 'GET', body, signal, responseType = 'json', onUploadProgress } = {}) {
         if (typeof path !== 'string' || !/^\/[a-z]/i.test(path) || /[\\#]|%2e|%2f|%5c/i.test(path) || !new URL(`/api${path}`, 'https://hai.invalid').pathname.startsWith('/api/')) {
             throw new TypeError('API path must stay inside /api.');
         }
@@ -73,9 +107,11 @@ export function createApiClient({ fetch: send = globalThis.fetch, cookie = () =>
             const multipart = body instanceof FormData;
             if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
             const response = await transport(path, {
-                method, signal, headers,
+                method, signal, headers, ...(onUploadProgress ? { onUploadProgress } : {}),
                 body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
             });
+            const serverTime = Date.parse(response.headers.get('Date'));
+            if (Number.isFinite(serverTime)) serverClock = { time: serverTime, received: performance.now() };
             if (response.status === 419 && mutation && retry) {
                 // Laravel rejects CSRF before executing the mutation; retry only that rejection.
                 await csrf();
@@ -98,7 +134,7 @@ export function createApiClient({ fetch: send = globalThis.fetch, cookie = () =>
                     retryAfter: response.headers.get('Retry-After'),
                 });
             }
-            if (mutation && ['/login', '/session', '/activation/session', '/activation/completion'].includes(path)) {
+            if (mutation && ['/login', '/session', '/activation/session', '/activation/completion', '/registration/context', '/registration'].includes(path)) {
                 try { await csrf(); } catch {
                     throw new ApiError(419, { committed: true });
                 }
@@ -108,5 +144,5 @@ export function createApiClient({ fetch: send = globalThis.fetch, cookie = () =>
         return attempt(true);
     }
 
-    return { request };
+    return { request, serverNow };
 }

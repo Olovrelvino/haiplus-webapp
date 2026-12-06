@@ -1,15 +1,19 @@
 import { createApiClient } from './api/client.js';
 import { createAuthStore } from './auth/store.js';
-import { resolveRoute } from './routing/routes.js';
+import { resolveRoute, memberProfileRoutes, isSpaPath } from './routing/routes.js';
+import { navigate, replaceRoute } from './routing/history.js';
 import { el, button, dataState } from './components/ui.js';
 import { roleLayout, recoveryLayout } from './layouts/shells.js';
 import { loginPage } from './pages/login.js';
 import { activationPage, takeInvitation } from './pages/activation.js';
+import { registrationPage } from './pages/registration.js';
 import { programPage } from './pages/program.js';
 import { homePage, profilePage } from './pages/member.js';
+import { notificationPage, createNotificationState } from './pages/notifications.js';
 import { trackerPage } from './pages/tracker.js';
 import { memberMissions } from './pages/missions.js';
 import { memberPoints } from './pages/points.js';
+import { adminRewards } from './pages/rewards.js';
 import { adminDashboard, adminMembers, adminMissions, adminReview, adminParticipation, adminPoints, adminProfile } from './pages/admin.js';
 
 const root = document.getElementById('app');
@@ -17,12 +21,17 @@ const api = createApiClient({ onUnauthorized: () => {
     if (auth.getState().status === 'authenticated') auth.expire();
 } });
 const auth = createAuthStore(api);
+const notifications = createNotificationState(api);
 let pageController;
 const activating = /^\/activation\/?$/.test(location.pathname);
 let invitation = activating ? takeInvitation(location, history) : null;
+if (!activating && /^#\/(?!\/)/.test(location.hash)) replaceRoute(location.hash.slice(1));
+let historyIndex = history.state?.haiIndex ?? 0;
+history.replaceState({ ...history.state, haiIndex: historyIndex }, '', location.href);
 const pageRenderers = {
     '/member/home': homePage, '/member/tracker': trackerPage, '/member/missions': memberMissions,
-    '/member/rewards': memberPoints, '/member/profile': profilePage,
+    '/member/rewards': memberPoints, '/member/profile': profilePage, '/member/notifications': notificationPage,
+    ...Object.fromEntries(memberProfileRoutes.map(({ path }) => [path, profilePage])),
     '/admin/dashboard': adminDashboard, '/admin/members': adminMembers, '/admin/missions': adminMissions,
     '/admin/submissions': adminReview, '/admin/participation': adminParticipation, '/admin/points': adminPoints,
     '/admin/reports': (context) => adminParticipation(context, true),
@@ -35,7 +44,7 @@ async function endSession(event) {
     const label = control.textContent;
     control.disabled = true;
     control.textContent = 'Mengakhiri sesi…';
-    try { await auth.logout(); } catch (error) {
+    try { await auth.logout(); document.querySelector('.flow-toast')?.remove(); } catch (error) {
         control.disabled = false;
         control.textContent = label;
         root.querySelector('.logout-feedback')?.remove();
@@ -54,10 +63,11 @@ function render() {
         return;
     }
     const state = auth.getState();
-    const page = resolveRoute(location.hash, state);
+    notifications.setUser(state.status === 'authenticated' && state.user.role === 'member' ? state.user.id : null);
+    notifications.activate(null);
+    const page = resolveRoute(`${location.pathname}${location.search}`, state);
     if (page.redirect) {
-        history.replaceState(null, '', `#${page.redirect}`);
-        previousHash = location.hash;
+        replaceRoute(page.redirect);
         render();
         return;
     }
@@ -78,12 +88,21 @@ function render() {
             title = 'Masuk';
             view = loginPage(auth);
             break;
+        case 'register':
+            title = 'Daftar KOL';
+            view = registrationPage(api, pageController.signal, () => auth.restore());
+            break;
         case 'foundation':
             title = page.route.title;
             view = roleLayout({ user: state.user, route: page.route,
-                content: page.route.path === '/admin/profile' ? adminProfile({ api, signal: pageController.signal })
-                    : programPage({ api, role: state.user.role, params: page.params, path: page.route.path, signal: pageController.signal, render: pageRenderers[page.route.path] }),
+                content: page.route.view === 'rewards' ? adminRewards()
+                    : page.route.path === '/admin/profile' ? adminProfile({ api, signal: pageController.signal, onAccountChange: (data) => {
+                        state.user.name = data.name;
+                        root.querySelector('.admin-account .identity strong').textContent = data.name;
+                    } })
+                    : programPage({ api, notifications, role: state.user.role, params: page.params, path: page.route.path, signal: pageController.signal, render: pageRenderers[page.route.path] }),
                 params: page.params,
+                notifications, signal: pageController.signal,
                 onLogout: endSession,
             });
             break;
@@ -99,24 +118,45 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
     event.preventDefault();
     document.getElementById('main-content')?.focus();
 });
-let previousHash = location.hash;
-window.addEventListener('hashchange', () => {
-    if (location.hash === previousHash) return;
-    if (document.querySelector('form[data-dirty]') && !window.confirm('Masukan belum tersimpan atau permintaan masih berjalan. Tinggalkan halaman?')) {
-        history.replaceState(null, '', `${location.pathname}${location.search}${previousHash}`);
-        return;
-    }
-    previousHash = location.hash;
+const canLeave = () => !document.querySelector('form[data-dirty]') || window.confirm('Masukan belum tersimpan atau permintaan masih berjalan. Tinggalkan halaman?');
+function renderNavigation() {
     render();
     document.getElementById('main-content')?.focus();
     window.scrollTo(0, 0);
+}
+window.addEventListener('hai:navigate', (event) => {
+    const url = new URL(event.detail, location.origin);
+    if (url.origin !== location.origin || !isSpaPath(url.pathname)) return;
+    if (`${url.pathname}${url.search}` === `${location.pathname}${location.search}` || !canLeave()) return;
+    history.pushState({ haiIndex: ++historyIndex }, '', `${url.pathname}${url.search}`);
+    renderNavigation();
+});
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href]');
+    if (activating || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+    const url = new URL(link.href, location.origin);
+    if (url.origin !== location.origin || url.hash || !isSpaPath(url.pathname)) return;
+    event.preventDefault();
+    navigate(`${url.pathname}${url.search}`);
+});
+let restoringHistory = false;
+window.addEventListener('popstate', (event) => {
+    if (restoringHistory) { restoringHistory = false; return; }
+    const nextIndex = event.state?.haiIndex;
+    if (Number.isInteger(nextIndex) && nextIndex !== historyIndex && !canLeave()) {
+        restoringHistory = true;
+        history.go(historyIndex - nextIndex);
+        return;
+    }
+    historyIndex = nextIndex ?? 0;
+    renderNavigation();
 });
 window.addEventListener('beforeunload', (event) => { if (document.querySelector('form[data-dirty]')) { event.preventDefault(); event.returnValue = ''; } });
-window.addEventListener('hai:refresh', render);
+window.addEventListener('hai:refresh', () => { notifications.refresh(); render(); });
 window.addEventListener('hai:identity', () => auth.restore({ silent: true }));
-window.addEventListener('pageshow', (event) => { if (event.persisted && !activating) auth.restore(); });
+window.addEventListener('pageshow', (event) => { if (event.persisted && !activating) { notifications.refresh(); auth.restore(); } });
 document.addEventListener('visibilitychange', () => {
-    if (!activating && document.visibilityState === 'visible' && auth.getState().status === 'authenticated') auth.restore({ silent: true });
+    if (!activating && document.visibilityState === 'visible' && auth.getState().status === 'authenticated') { notifications.refresh(); auth.restore({ silent: true }); }
 });
 matchMedia('(min-width: 1280px)').addEventListener('change', () => {
     const menu = document.getElementById('admin-menu');

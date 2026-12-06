@@ -18,7 +18,7 @@ class HaiTrackerCoverageTest extends HaiApiTestCase
         $latest = null;
         for ($i = 0; $i < 25; $i++) {
             $latest = $this->insert('weight_entries', ['program_member_id' => $member->id,
-                'measured_on' => '2026-11-27', 'weight_kg' => 71.25, 'created_at' => now()]);
+                'measured_on' => \Carbon\CarbonImmutable::parse('2026-11-03')->addDays($i)->toDateString(), 'weight_kg' => 71.25, 'created_at' => now()]);
         }
         $foreign = $this->insert('weight_entries', ['program_member_id' => $peer->id,
             'measured_on' => '2026-11-28', 'weight_kg' => 90, 'created_at' => now()]);
@@ -54,6 +54,8 @@ class HaiTrackerCoverageTest extends HaiApiTestCase
                 ->assertJsonPath('data.weight_kg', $weight)->assertJsonPath('data.measured_on', $date);
             $this->assertDatabaseHas('weight_entries', ['public_id' => $response->json('data.id'),
                 'program_member_id' => $member->id] + $data);
+            $this->travel(1)->day();
+            $date = \Carbon\CarbonImmutable::today('Asia/Jakarta')->toDateString();
         }
         $this->assertDatabaseMissing('weight_entries', ['program_member_id' => $peer->id]);
     }

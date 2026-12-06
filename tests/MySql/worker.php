@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\MissionSubmissionController;
 use App\Http\Controllers\Api\PointRuleController;
 use App\Http\Controllers\Api\PointWalletController;
 use App\Http\Controllers\Api\ProgramMemberController;
+use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Api\TrackerController;
 use App\Models\ProgramMember;
 use App\Models\User;
@@ -15,8 +16,10 @@ use App\Support\AccountActivation;
 use App\Support\InAppNotification;
 use App\Support\ReferralWorkflow;
 use App\Support\RewardRedemption;
+use App\Support\SelfRegistration;
 use App\Support\VoucherLifecycle;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +49,30 @@ try {
     }
 
     try {
+        if ($job['operation'] === 'register') {
+            [$cohort, $payload] = $job['arguments'];
+            config(['hai.registration' => $cohort]);
+            if (isset($job['arguments'][2])) {
+                $barrier = $job['arguments'][2];
+                DB::connection()->beforeExecuting(function (string $sql) use ($barrier): void {
+                    if (str_starts_with(strtolower($sql), 'insert into `users`')) {
+                        DB::table('programs')->where('id', $barrier)->lockForUpdate()->first();
+                    }
+                });
+            }
+            $request = Request::create('/api/registration', 'POST', $payload);
+            $request->setLaravelSession(app('session')->driver());
+            $response = app(RegistrationController::class)->store($request);
+            echo json_encode(['status' => $response->getStatusCode()], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
+        if ($job['operation'] === 'enrollRegistration') {
+            [$user, $cohort] = $job['arguments'];
+            config(['hai.registration' => $cohort]);
+            SelfRegistration::enroll(User::query()->findOrFail($user));
+            echo json_encode(['status' => 204], JSON_THROW_ON_ERROR);
+            exit(0);
+        }
         if (in_array($job['operation'], ['checkin', 'missionReview', 'pointReversal', 'trackerWeight', 'pointRule'], true)) {
             [$actorId, $resource, $payload] = $job['arguments'];
             $request = Request::create('/api/isolated-service', 'POST', $payload);
@@ -109,7 +136,8 @@ try {
     } catch (HttpExceptionInterface $exception) {
         echo json_encode(['status' => $exception->getStatusCode()], JSON_THROW_ON_ERROR);
     } catch (QueryException $exception) {
-        echo json_encode(['status' => 500, 'sqlstate' => $exception->errorInfo[0] ?? null], JSON_THROW_ON_ERROR);
+        $status = $job['operation'] === 'register' && $exception instanceof UniqueConstraintViolationException ? 409 : 500;
+        echo json_encode(['status' => $status, 'sqlstate' => $exception->errorInfo[0] ?? null], JSON_THROW_ON_ERROR);
     }
 } catch (Throwable $exception) {
     fwrite(STDERR, 'Isolated worker failed: '.$exception::class.PHP_EOL);

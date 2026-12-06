@@ -3,8 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Support\AccountActivation;
+use App\Support\AuditLog;
+use App\Support\IndonesianPhone;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class MemberProfileController extends Controller
 {
@@ -13,7 +20,7 @@ class MemberProfileController extends Controller
         $user = $request->user();
 
         return response()->json([
-            'data' => ['id' => $user->public_id] + $user->only(['name', 'email', 'display_name', 'phone', 'instagram_handle', 'tiktok_handle']),
+            'data' => ['id' => $user->public_id] + $user->only(['name', 'email', 'display_name', 'phone', 'gender', 'instagram_handle', 'tiktok_handle']),
         ], 200, ['Cache-Control' => 'no-store']);
     }
 
@@ -22,12 +29,51 @@ class MemberProfileController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'display_name' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'phone' => ['sometimes', 'prohibited'],
+            'phone' => ['sometimes', 'required', 'string', 'max:32'],
+            'gender' => ['sometimes', 'nullable', 'in:male,female'],
             'instagram_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
             'tiktok_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
 
-        $request->user()->forceFill($validated)->save();
+        if (isset($validated['phone'])) {
+            $validated['phone'] = IndonesianPhone::normalize($validated['phone']);
+        }
+
+        try {
+            $user = DB::transaction(function () use ($request, $validated): User {
+                $user = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                $before = $user->only(array_keys($validated));
+                if (isset($validated['phone'])) {
+                    $phone = $validated['phone'];
+                    if (User::query()->where('phone_e164', $phone)->where('id', '<>', $user->id)->exists()) {
+                        throw ValidationException::withMessages(['phone' => ['Nomor HP sudah digunakan.']]);
+                    }
+                    if ($phone !== $user->phone_e164) {
+                        $user->forceFill(['phone_e164' => $phone, 'phone_verified_at' => null,
+                            'auth_version' => $user->auth_version + 1, 'remember_token' => null]);
+                        AccountActivation::revoke($user->id);
+                    }
+                }
+                $user->forceFill($validated)->save();
+                AuditLog::record($user->id, 'account.profile_updated', 'user', $user->id, 'Member updated own profile.',
+                    $before, $user->only(array_keys($validated)));
+
+                return $user;
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (isset($validated['phone']) && User::query()->where('phone_e164', $validated['phone'])
+                ->where('id', '<>', $request->user()->id)->exists()) {
+                throw ValidationException::withMessages(['phone' => ['Nomor HP sudah digunakan.']]);
+            }
+            throw $exception;
+        }
+
+        if ($user->wasChanged('phone_e164')) {
+            $request->session()->regenerate(true);
+            $request->session()->regenerateToken();
+            $request->session()->put('auth_version', $user->auth_version);
+        }
+        $request->user()->refresh();
 
         return $this->show($request);
     }

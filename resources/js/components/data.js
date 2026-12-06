@@ -1,4 +1,4 @@
-import { el, button, dataState, routeLink } from './ui.js';
+import { el, button, dataState, routeLink, icon } from './ui.js';
 
 export const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const number = (value) => new Intl.NumberFormat('id-ID').format(value ?? 0);
@@ -48,8 +48,8 @@ export function collection(api, path, renderRow, { signal, headers, page = 1, pa
     return remotePanel(read, (result, refresh) => {
         const rows = result.data ?? [];
         const content = headers ? table(headers, rows.map((row) => renderRow(row, refresh))) : rows.length ? rows.map((row) => renderRow(row, refresh)) : empty();
-        const params = new URLSearchParams(location.hash.split('?')[1]);
-        const current = location.hash.slice(1).split('?')[0];
+        const params = new URLSearchParams(location.search);
+        const current = location.pathname;
         const paging = el('nav', { class: 'state-actions', 'aria-label': 'Halaman daftar' });
         for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
             if (!result[key]) continue;
@@ -76,29 +76,34 @@ export function externalLink(label, value) {
     return url ? el('a', { class: 'button button--secondary', href: url.href, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer' }, label) : el('p', {}, 'Tautan tidak tersedia.');
 }
 
+export async function downloadFile(api, url, filename, signal) {
+    const target = safeUrl(url, { apiOnly: true });
+    if (!target) throw new Error('Tautan unduhan tidak tersedia. Muat ulang data untuk memperbaruinya.');
+    const blob = await api.request(`${target.pathname.slice(4)}${target.search}`, { signal, responseType: 'blob' });
+    if (signal?.aborted) return;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = el('a', { href: objectUrl, download: filename });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+}
+
 export function downloadButton(api, label, url, filename, signal) {
     const feedback = el('p', { role: 'alert', hidden: true, class: 'form-feedback' });
     const control = button(label, async () => {
         control.disabled = true; feedback.hidden = true;
         try {
-            const target = safeUrl(url, { apiOnly: true });
-            if (!target) throw new Error('Tautan unduhan tidak tersedia. Muat ulang data untuk memperbaruinya.');
-            const blob = await api.request(`${target.pathname.slice(4)}${target.search}`, { signal, responseType: 'blob' });
-            if (signal?.aborted) return;
-            const objectUrl = URL.createObjectURL(blob);
-            const link = el('a', { href: objectUrl, download: filename });
-            document.body.append(link); link.click(); link.remove();
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+            await downloadFile(api, url, filename, signal);
         } catch (error) { if (!signal?.aborted) { feedback.textContent = `${error.message} Muat ulang halaman bila tautan telah kedaluwarsa.`; feedback.hidden = false; } }
         finally { control.disabled = false; }
     }, 'secondary');
     return el('div', { class: 'stack' }, control, feedback);
 }
 
-export function privateImage(api, url, label, signal) {
+export function privateImage(api, url, label, signal, { autoLoad = false, modal = false, lazy = false } = {}) {
     const content = el('div', { class: 'stack', 'aria-live': 'polite' });
     let objectUrl;
-    const clear = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = undefined; content.replaceChildren(); };
+    let observer;
+    const clear = () => { observer?.disconnect(); content.querySelector('dialog[open]')?.close(); if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = undefined; content.replaceChildren(); };
     signal?.addEventListener('abort', clear, { once: true });
     const control = button(label, async () => {
         if (objectUrl) { clear(); control.textContent = label; return; }
@@ -110,11 +115,35 @@ export function privateImage(api, url, label, signal) {
             if (signal?.aborted) return;
             if (!blob.type.startsWith('image/')) throw new Error('Pratinjau gambar tidak tersedia. Gunakan unduhan.');
             objectUrl = URL.createObjectURL(blob);
-            const photo = el('img', { src: objectUrl, alt: label, class: 'private-image', width: 360, height: 360 });
-            photo.addEventListener('error', () => { clear(); content.append(el('p', { class: 'form-feedback' }, 'Gambar tidak dapat ditampilkan. Gunakan unduhan atau muat ulang tautan.')); control.textContent = label; }, { once: true });
-            content.replaceChildren(photo); control.textContent = 'Sembunyikan gambar';
+            const photo = el('img', { src: objectUrl, alt: label, class: 'private-image', width: 360, height: 360, loading: 'lazy', decoding: 'async' });
+            photo.addEventListener('error', () => { clear(); content.append(el('p', { class: 'form-feedback' }, 'Gambar tidak dapat ditampilkan. Muat ulang tautan.')); control.hidden = false; control.textContent = label; }, { once: true });
+            if (modal) {
+                const close = button(icon('close'), () => dialog.close(), 'secondary');
+                close.setAttribute('aria-label', 'Tutup screenshot');
+                close.setAttribute('title', 'Tutup screenshot');
+                const dialog = el('dialog', { class: 'auth-dialog review-image-dialog', 'aria-label': label }, close,
+                    el('img', { src: objectUrl, alt: label, class: 'private-image' }));
+                const open = button(photo, () => { dialog.showModal(); close.focus(); }, 'secondary');
+                open.className = 'review-image-trigger';
+                open.setAttribute('aria-label', `Perbesar ${label.toLowerCase()}`);
+                open.setAttribute('aria-haspopup', 'dialog');
+                dialog.addEventListener('close', () => { if (!signal?.aborted && open.isConnected) open.focus(); });
+                content.replaceChildren(open, dialog);
+                control.hidden = true;
+            } else {
+                content.replaceChildren(photo); control.textContent = 'Sembunyikan gambar';
+            }
         } catch (error) { if (!signal?.aborted) content.replaceChildren(el('p', { class: 'form-feedback', role: 'alert' }, `${error.message} Muat ulang data bila tautan kedaluwarsa.`)); }
         finally { control.disabled = false; }
     }, 'secondary');
-    return el('div', { class: 'stack' }, control, content);
+    const preview = el('div', { class: 'stack' }, control, content);
+    if (autoLoad && lazy && typeof IntersectionObserver !== 'undefined') {
+        observer = new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting) || signal?.aborted) return;
+            observer.disconnect();
+            control.click();
+        }, { rootMargin: '80px' });
+        observer.observe(preview);
+    } else if (autoLoad && !lazy) control.click();
+    return preview;
 }

@@ -16,22 +16,28 @@ use App\Http\Controllers\Api\PointWalletController;
 use App\Http\Controllers\Api\PrivacyController;
 use App\Http\Controllers\Api\ProgramMemberController;
 use App\Http\Controllers\Api\ReferralController;
+use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Api\RewardClaimController;
 use App\Http\Controllers\Api\RewardController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\TrackerController;
 use App\Http\Controllers\Api\VoucherController;
 use App\Http\Middleware\ApiSessionSecurity;
+use App\Http\Middleware\RequireEnrollmentReady;
 use App\Http\Middleware\RequireMemberConsent;
 use App\Http\Middleware\RequirePhaseTwo;
 use App\Support\PublicId;
 use Illuminate\Support\Facades\Route;
 
-$publicIds = array_fill_keys(['membership', 'programMember', 'program', 'photo', 'assignment', 'asset', 'mission', 'submission', 'reward', 'claim', 'voucher', 'referral', 'notification', 'rule', 'transaction', 'entry', 'privacy', 'agreement', 'account'], PublicId::PATTERN);
+$publicIds = array_fill_keys(['membership', 'programMember', 'program', 'photo', 'assignment', 'asset', 'mission', 'submission', 'reward', 'claim', 'voucher', 'referral', 'notification', 'rule', 'transaction', 'entry', 'privacy', 'agreement', 'account', 'registrationLink'], PublicId::PATTERN);
 
 Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(function (): void {
     Route::get('/csrf-cookie', [SessionController::class, 'csrfCookie'])->middleware('throttle:hai-csrf');
     Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:hai-login');
+    Route::middleware(['throttle:hai-api', 'throttle:hai-registration'])->group(function (): void {
+        Route::get('/registration/context', [RegistrationController::class, 'context']);
+        Route::post('/registration', [RegistrationController::class, 'store']);
+    });
     Route::middleware('throttle:hai-api')->group(function (): void {
         Route::post('/activation/session', [ActivationController::class, 'start'])->middleware('throttle:hai-activation');
         Route::get('/activation/policies', [ActivationController::class, 'policies']);
@@ -43,6 +49,10 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
     Route::middleware(['auth:web', 'throttle:hai-api'])->group(function (): void {
         Route::delete('/session', [SessionController::class, 'destroy']);
         Route::get('/me', [SessionController::class, 'show'])->middleware('can:access-hai');
+        Route::patch('/admin/account', [SessionController::class, 'updateAccount'])->middleware('can:manage-program-members');
+        Route::patch('/admin/account/password', [SessionController::class, 'updatePassword'])->middleware(['can:manage-program-members', 'throttle:hai-login']);
+        Route::get('/member/registration', [RegistrationController::class, 'accountData'])->middleware('can:access-own-privacy');
+        Route::delete('/member/registration', [RegistrationController::class, 'eraseAccountData'])->middleware('can:access-own-privacy');
         Route::get('/member/message-deliveries', [MessageDeliveryController::class, 'index'])->middleware('can:access-own-privacy');
         Route::prefix('member/programs/{membership}')->middleware('can:access-own-privacy')->group(function (): void {
             Route::get('/privacy-requests', [PrivacyController::class, 'index']);
@@ -63,7 +73,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::get('/programs', [MemberProgramController::class, 'index']);
 
             Route::prefix('programs/{membership}')
-                ->middleware(RequireMemberConsent::class.':program_terms')->group(function (): void {
+                ->middleware([RequireMemberConsent::class.':program_terms', RequireEnrollmentReady::class])->group(function (): void {
                     Route::get('/home', [MemberProgramController::class, 'home']);
                     Route::post('/checkins', [MemberProgramController::class, 'checkin']);
                     Route::get('/agreements', [MemberProgramController::class, 'agreements']);
@@ -91,12 +101,14 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
                     });
                     Route::middleware(RequirePhaseTwo::class.':notifications')->group(function (): void {
                         Route::get('/notifications', [InAppNotificationController::class, 'index']);
+                        Route::patch('/notifications/read-all', [InAppNotificationController::class, 'readAll'])->middleware('throttle:hai-phase2-writes');
                         Route::patch('/notifications/{notification}', [InAppNotificationController::class, 'update'])->middleware('throttle:hai-phase2-writes');
                         Route::get('/notification-preferences', [InAppNotificationController::class, 'preferences']);
                         Route::patch('/notification-preferences', [InAppNotificationController::class, 'updatePreferences'])->middleware('throttle:hai-phase2-writes');
                     });
 
                     Route::middleware(RequireMemberConsent::class.':progress_data')->group(function (): void {
+                        Route::get('/initial-measurements', [RegistrationController::class, 'measurements']);
                         Route::patch('/{kind}/{entry}', [PrivacyController::class, 'update'])->whereIn('kind', ['weights', 'activities', 'photos']);
                         Route::get('/weights', [TrackerController::class, 'weights']);
                         Route::post('/weights', [TrackerController::class, 'storeWeight']);
@@ -121,6 +133,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::put('/point-rules/{rule}', [PointRuleController::class, 'update']);
             Route::delete('/point-rules/{rule}', [PointRuleController::class, 'destroy']);
             Route::patch('/member-accounts/{account}', [ProgramMemberController::class, 'updateAccount']);
+            Route::get('/kol-accounts', [ProgramMemberController::class, 'accounts']);
             Route::patch('/program-members/{programMember}', [ProgramMemberController::class, 'update']);
             Route::post('/program-members/{programMember}/transitions', [ProgramMemberController::class, 'transition']);
             Route::post('/program-members/{programMember}/invitations', [ActivationController::class, 'invite'])->middleware('throttle:hai-invitations');
@@ -151,8 +164,9 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
                 Route::put('/rewards/{reward}', [RewardController::class, 'update'])->middleware('throttle:hai-phase2-writes');
                 Route::delete('/rewards/{reward}', [RewardController::class, 'destroy'])->middleware('throttle:hai-phase2-writes');
             });
-            Route::post('/member-accounts', [ProgramMemberController::class, 'storeAccount']);
             Route::get('/programs', [ProgramMemberController::class, 'programs']);
+            Route::post('/programs', [ProgramMemberController::class, 'storeProgram']);
+            Route::patch('/programs/{program}', [ProgramMemberController::class, 'updateProgram']);
             Route::get('/program-members', [ProgramMemberController::class, 'index']);
             Route::post('/program-members', [ProgramMemberController::class, 'store']);
             Route::patch('/program-members/{programMember}/approval', [ProgramMemberController::class, 'approve']);
@@ -161,6 +175,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::get('/program-members/{programMember}/checkins', [ParticipationController::class, 'checkins']);
             Route::post('/program-members/{programMember}/point-adjustments', [PointWalletController::class, 'adjust']);
 
+            Route::get('/programs/{program}/dashboard', [ParticipationController::class, 'dashboard']);
             Route::get('/programs/{program}/participation', [ParticipationController::class, 'index']);
             Route::get('/programs/{program}/participation/export', [ParticipationController::class, 'export']);
             Route::get('/programs/{program}/leaderboard', [LeaderboardController::class, 'adminShow']);
@@ -168,7 +183,8 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::get('/missions', [OperationalMissionController::class, 'index']);
             Route::post('/missions', [OperationalMissionController::class, 'store']);
             Route::put('/missions/{mission}', [OperationalMissionController::class, 'update']);
-            Route::post('/missions/{mission}/assignments', [OperationalMissionController::class, 'assign']);
+            Route::delete('/missions/{mission}', [OperationalMissionController::class, 'destroy']);
+            Route::get('/missions/{mission}/assignments', [OperationalMissionController::class, 'assignments']);
             Route::get('/mission-submissions', [MissionSubmissionController::class, 'adminIndex']);
             Route::get('/mission-assignments/{assignment}', [MissionSubmissionController::class, 'adminShow']);
             Route::post('/mission-assignments/{assignment}/submissions/{submission}/review', [MissionSubmissionController::class, 'review']);

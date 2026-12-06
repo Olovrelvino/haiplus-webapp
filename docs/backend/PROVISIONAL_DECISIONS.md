@@ -2,13 +2,15 @@
 
 Tanggal 1 Desember 2026. Nominal poin dan dua role mengikuti keputusan pengguna terbaru. Pengaturan di bawah tetap sementara sampai PIC menetapkan kebijakan operasional. Perubahan pada aturan baru tidak menulis ulang nilai ledger atau syarat claim existing.
 
+Keputusan pengguna 3 Desember 2026 menggantikan alur tautan dan approval akun baru: registrasi terbuka membuat akun langsung active, kemudian kembali Login. Program/periode hanya dari konfigurasi server yang valid; tanpa cohort, login tetap tersedia. BB 20–350 kg dan TB 80–250 cm maksimal dua desimal adalah batas teknis. Consent berversi dan privacy tetap berlaku. Admin tidak membuat credential; invitation/approval enrollment legacy tetap kompatibel. Lihat [PRD aktif](../PRD_PHASE1.md) dan [hasil verifikasi](OPEN_REGISTRATION_REPORT.md).
+
 | Bidang | Keputusan yang dipakai | Cara mengubah dan penanggung jawab |
 |---|---|---|
 | Role | Member dan Admin Operational; akses Ops global untuk data operasional, tanpa raw tracker | PIC menetapkan kebutuhan pemisahan organisasi/program sebelum penggunaan lintas organisasi; Developer menambahkan scope bila diperlukan |
 | Akun lama | Role yang tidak didukung menjadi member inactive, audit menyimpan keadaan sebelumnya; tidak dipromosikan menjadi Ops | Developer/IT menjalankan proses penetapan staff yang sah secara terpisah |
 | HP | Normalisasi +628, unique canonical; nomor legacy valid di-backfill tanpa dianggap verified | Ops merekonsiliasi collision sebelum migration; aktivasi tidak memverifikasi nomor; kebijakan verifikasi pengganti belum ditetapkan |
 | Auth tanpa OTP | OTP dihapus; login email/password, registrasi tertutup; recovery dan phone-change setelah onboarding nonaktif | Keputusan pengguna 1 Desember 2026; PIC menetapkan kebijakan pengganti sebelum endpoint baru dibuat |
-| Invitation/grant | Token 256-bit, hash SHA-256, expiry 24 jam, single-use completion; grant 15 menit dibatasi expiry; reissue/revoke mencabut grant lama | Ops mengirim link sekali melalui kanal terpercaya. FE activation belum diimplementasikan dalam scope ini |
+| Invitation/grant legacy | Token 256-bit, hash SHA-256, expiry 24 jam, single-use completion; grant 15 menit dibatasi expiry; reissue/revoke mencabut grant lama | Ops mengirim link sekali melalui kanal terpercaya; FE activation legacy tetap tersedia |
 | Rate limit auth | Invitation 5/menit/Ops; activation 10/menit/IP, 30/jam/token/grant; login existing dipertahankan | Infrastructure memvalidasi shared cache/rate limit lintas instance |
 | Notifikasi | Hanya `in_app`; provider, outbox delivery dan consent channel eksternal dihapus | Keputusan pengguna 1 Desember 2026; arsip metadata lama dipertahankan tanpa proses pengiriman |
 | Poin | Nilai awal 50/10/30/40/50/100/30/100; Admin mengelola versi aturan melalui API | Ops melakukan perubahan setelah keputusan PIC dan mencatat alasan |

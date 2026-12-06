@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ProgramMember;
 use App\Models\User;
 use App\Support\AuditLog;
 use App\Support\MemberConsent;
+use App\Support\SelfRegistration;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -21,6 +23,7 @@ class MemberConsentController extends Controller
                 'type' => $type,
                 'version' => $policy['version'],
                 'url' => $policy['url'],
+                'document' => MemberConsent::policy($type)['document'],
                 'accepted' => MemberConsent::accepted($request->user(), $type, $policy['version']),
             ])->values();
 
@@ -38,6 +41,8 @@ class MemberConsentController extends Controller
         abort_unless($data['version'] === $policy['version'], 409, 'The policy version has changed.');
 
         DB::transaction(function () use ($data, $request, $type): void {
+            $pending = ProgramMember::query()->where('user_id', $request->user()->id)->whereNotNull('self_registered_at')
+                ->where('status', 'approved')->orderBy('id')->lockForUpdate()->get();
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
 
             if (! MemberConsent::accepted($user, $type, $data['version'])) {
@@ -49,7 +54,10 @@ class MemberConsentController extends Controller
                 ]);
                 AuditLog::record($user->id, 'consent.accepted', 'user', $user->id, 'Member consent.', [], ['type' => $type, 'version' => $data['version']]);
             }
-        });
+            foreach ($pending as $member) {
+                SelfRegistration::complete($member);
+            }
+        }, 3);
 
         return response()->noContent();
     }

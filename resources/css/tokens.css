@@ -21,6 +21,15 @@
     --hai-color-focus-ring: #823b22;
     --hai-color-accent-peach: #ffd597;
     --hai-color-accent-honey: #f6c46e;
+    --hai-gradient-backdrop: linear-gradient(180deg, #fff7ec 0%, #fceaca 56%, #f7deb6 100%);
+    --hai-gradient-dome: linear-gradient(160deg, #fceaca 0%, #ffe6be 100%);
+    --hai-gradient-primary: linear-gradient(180deg, #8e4428 0%, #73311a 100%);
+    --hai-gradient-primary-hover: linear-gradient(180deg, #7c381f 0%, #612713 100%);
+    --hai-gradient-hero: radial-gradient(circle at 86% 16%, rgb(246 196 110 / 20%), transparent 54%), linear-gradient(135deg, #98482a 0%, #7c351c 52%, #522110 100%);
+    --hai-gradient-peach: linear-gradient(135deg, #ffe4b8 0%, #ffd089 100%);
+    --hai-gradient-wallet: radial-gradient(circle at 90% 18%, rgb(255 213 151 / 18%), transparent 50%), linear-gradient(135deg, #8e4428 0%, #682b15 100%);
+    --hai-gradient-podium: linear-gradient(180deg, #fff4e1 0%, #fceaca 100%);
+    --hai-gradient-gold: linear-gradient(135deg, #fad182 0%, #eaa33d 100%);
     --hai-color-status-approval-action: #226345;
     --hai-color-status-error-text: #a12828;
     --hai-color-status-error-bg: #f8e0dd;

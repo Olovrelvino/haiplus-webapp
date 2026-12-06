@@ -29,6 +29,8 @@ class HaiMaintenance extends Command
         foreach (ProgramMember::query()->where('end_date', '<', now()->subDays($retention)->toDateString())->lazyById(100) as $member) {
             $this->erase($member->id, null);
         }
+        DB::table('kol_registrations')->whereNull('program_member_id')->where('created_at', '<', now()->subDays($retention))
+            ->update(['initial_weight_kg' => null, 'initial_height_cm' => null]);
         foreach (DB::table('private_file_deletions')->lazyById(100) as $file) {
             if (Storage::disk('local')->delete($file->file_key)) {
                 DB::table('private_file_deletions')->where('id', $file->id)->delete();
@@ -59,6 +61,10 @@ class HaiMaintenance extends Command
                 return;
             }
             $count = 0;
+            if ($member->initial_weight_kg !== null || $member->initial_height_cm !== null) {
+                $member->forceFill(['initial_weight_kg' => null, 'initial_height_cm' => null])->save();
+                $count++;
+            }
             foreach (['weight_entries', 'activity_logs', 'progress_photos'] as $table) {
                 $rows = DB::table($table)->where('program_member_id', $memberId);
                 if ($table === 'progress_photos') {

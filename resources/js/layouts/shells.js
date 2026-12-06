@@ -1,32 +1,60 @@
 import { el, button, brand, icon, routeLink } from '../components/ui.js';
 import { memberRoutes, adminRoutes, homeFor } from '../routing/routes.js';
+import { notificationBell } from '../pages/notifications.js';
+import { adminBackNavigation } from '../components/admin-back.js';
 
 export function authLayout(content) {
     return el('div', { class: 'member-shell auth-shell' }, content, el('footer', { class: 'auth-footer' }, 'HAI+ · Start Friday Asia'));
 }
 
 function navigation(routes, current, className, params) {
-    const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program', 'program_page'].includes(key)));
     return el('nav', { class: className, 'aria-label': routes === memberRoutes ? 'Navigasi Member' : 'Navigasi Operational Admin' },
-        routes.map((item) => el('a', { href: `#${item.path}${query.size ? `?${query}` : ''}`, 'aria-current': item.path === current ? 'page' : null }, icon(item.icon), el('span', {}, item.title))),
+        routes.map((item) => {
+            const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program', 'program_page'].includes(key)));
+            if (item.view) query.set('view', item.view);
+            const active = (item.path === current || current.startsWith(`${item.path}/`)) && (item.path !== '/admin/points' || (item.view === 'rewards') === (params.get('view') === 'rewards'));
+            return el('a', { href: `${item.path}${query.size ? `?${query}` : ''}`, 'aria-current': active ? 'page' : null }, icon(item.icon), el('span', {}, item.title));
+        }),
     );
 }
 
-export function roleLayout({ user, route, content, onLogout, params = new URLSearchParams() }) {
+export function roleLayout({ user, route, content, onLogout, notifications, signal, params = new URLSearchParams() }) {
     const logout = button('Keluar', onLogout, 'secondary');
-    const identity = el('div', { class: 'identity' }, el('strong', {}, user.name), el('span', {}, user.role === 'member' ? 'Member' : 'Operational Admin'));
     const main = el('main', { id: 'main-content', tabindex: '-1', class: 'page-content' }, el('h1', {}, route.title), content);
     if (user.role === 'member') {
         main.classList.add('member-page', `member-page--${route.path.split('/').at(-1)}`);
         const detail = route.path === '/member/missions' && params.has('assignment');
+        if (route.path.startsWith('/member/profile/')) {
+            main.classList.add('profile-subpage');
+            const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program_page'].includes(key)));
+            const back = routeLink('Kembali ke Profile', `/member/profile${query.size ? `?${query}` : ''}`, 'profile-back');
+            main.querySelector('h1').before(back);
+        }
+        if (route.path === '/member/notifications') {
+            const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program_page'].includes(key)));
+            main.querySelector('h1').before(routeLink('Kembali', `/member/home${query.size ? `?${query}` : ''}`, 'member-back'));
+        }
         if (detail) { main.classList.add('mission-detail-page'); main.querySelector('h1').textContent = 'Detail misi'; }
         if (['/member/home', '/member/profile'].includes(route.path)) main.querySelector('h1').classList.add('sr-only');
-        if (route.path === '/member/home') main.prepend(el('header', { class: 'home-greeting' }, avatar(user.name), el('div', {}, el('strong', {}, `Halo, ${user.name}`), el('p', {}, 'Selamat datang di HAI+'))));
-        if (route.path === '/member/tracker') main.querySelector('h1').after(el('div', { class: 'member-subtitle' }, el('p', {}, 'Progress Saya · hanya kamu yang bisa melihat'), el('span', { class: 'status status--approved private-badge' }, icon('lock'), 'Privat')));
-        if (route.path === '/member/rewards') main.querySelector('h1').after(el('p', { class: 'member-subtitle' }, 'Poin dan peringkat program'));
+        if (['/member/home', '/member/tracker', '/member/missions', '/member/rewards'].includes(route.path) && !detail && !params.get('view')) {
+            main.prepend(el('header', { class: 'home-greeting member-header' }, avatar(user.name),
+                el('div', {}, el('strong', {}, `Halo, ${user.name}`), el('p', {}, 'Selamat datang di HAI+')),
+                notificationBell({ notifications, signal, params })));
+        }
+        if (route.path === '/member/tracker') {
+            const activityTitle = params.get('tab') === 'activities' ? ({ create: 'Catat aktivitas', history: 'Riwayat aktivitas', edit: 'Detail aktivitas' })[params.get('view')] : null;
+            const photoTitle = params.get('tab') === 'photos' ? ({ upload: 'Unggah foto progres', edit: 'Kelola foto progres' })[params.get('view')] ?? 'Tracker Foto' : null;
+            const weightTitle = params.get('tab') === 'weights' ? ({ create: 'Tambah berat badan', edit: 'Kelola catatan berat' })[params.get('view')] : null;
+            main.querySelector('h1').textContent = activityTitle ?? photoTitle ?? weightTitle ?? 'Tracker';
+            if (!params.get('view')) main.querySelector('h1').after(el('p', { class: 'member-subtitle' }, 'Progress Saya · hanya kamu yang bisa melihat'));
+        }
+        if (route.path === '/member/rewards') main.querySelector('h1').after(el('p', { class: 'member-subtitle' }, 'Poin, peringkat, dan hadiah'));
         if (route.path === '/member/missions' && !detail) main.querySelector('h1').after(el('p', {class:'member-subtitle'}, 'Misi untuk program ini'));
-        if (route.path === '/member/profile') main.append(el('div', { class: 'member-header profile-logout' }, logout), el('p', { class: 'member-footer' }, 'HAI+ · Start Friday Asia'));
-        return el('div', { class: 'member-shell' }, main, detail ? null : navigation(memberRoutes, route.path, 'member-nav', params));
+        if (route.path === '/member/profile') {
+            logout.replaceChildren(icon('log-out'), el('span', {}, 'Keluar Akun'));
+            main.append(el('div', { class: 'profile-logout' }, logout));
+        }
+        return el('div', { class: 'member-shell member-app' }, main, navigation(memberRoutes, route.path, 'member-nav', params));
     }
 
     const nav = navigation(adminRoutes, route.path, 'admin-nav', params);
@@ -38,8 +66,28 @@ export function roleLayout({ user, route, content, onLogout, params = new URLSea
         }
     });
     main.classList.add(`admin-page--${route.path.split('/').at(-1)}`);
-    return el('div', { class: 'admin-shell' },
-        el('aside', { class: 'admin-sidebar' }, el('header', { class: 'admin-brand' }, brand(), el('span', {}, 'Back office')), menu, el('div', { class: 'admin-account' }, identity, logout)),
+    if (route.path === '/admin/members' && params.has('member')) main.querySelector('h1').textContent = 'Detail KOL';
+    if (route.path === '/admin/missions' && params.has('mission') && !params.has('editor')) {
+        main.querySelector('h1').textContent = 'Detail misi';
+        main.classList.add('admin-page--mission-detail');
+    }
+    if (route.path === '/admin/missions' && params.has('editor')) {
+        main.querySelector('h1').textContent = params.get('editor') === 'new' ? 'Buat misi' : 'Edit misi';
+        main.classList.add('admin-page--mission-editor');
+    }
+    adminBackNavigation(main, route.path, params);
+    logout.replaceChildren(icon('log-out'), el('span', {}, 'Logout'));
+    const accountAvatar = avatar(user.name);
+    accountAvatar.className = 'admin-account-avatar';
+    const identity = el('span', { class: 'admin-account-identity' }, el('strong', { title: user.name }, user.name), el('span', {}, 'Admin Operational'));
+    const account = el('details', { class: 'admin-account' },
+        el('summary', { class: 'admin-account-trigger', 'aria-label': `Menu akun ${user.name}` },
+            el('span', { class: 'admin-account-row' }, accountAvatar, identity, icon('chevrons-up-down'))),
+        el('div', { class: 'admin-account-popover' },
+            el('a', { href: '/admin/profile' }, icon('profile'), el('span', {}, 'Settings')),
+            logout));
+    return el('div', { class: `admin-shell${route.path === '/admin/dashboard' ? ' admin-shell--dashboard' : route.path === '/admin/members' ? ' admin-shell--members' : ''}` },
+        el('aside', { class: 'admin-sidebar' }, el('header', { class: 'admin-brand' }, brand(), el('span', {}, 'Back office')), menu, account),
         main,
     );
 }

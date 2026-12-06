@@ -7,6 +7,7 @@
         "dev": "vite",
         "test:fe": "node --test tests/Frontend/*.test.mjs",
         "test:fe:browser": "node tests/Frontend/browser-check.mjs",
+        "test:fe:e2e": "node tests/Frontend/registration-e2e.mjs",
         "check:fe": "node tests/Frontend/check-syntax.mjs"
     },
     "devDependencies": {

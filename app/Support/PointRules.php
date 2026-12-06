@@ -2,12 +2,49 @@
 
 namespace App\Support;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class PointRules
 {
     public const EVENTS = ['onboarding', 'daily_checkin', 'weekly_reflection', 'healthy_habit_challenge',
-        'instagram_story', 'instagram_reels_tiktok', 'content_insights', 'referral_bonus'];
+        'instagram_story', 'instagram_reels', 'tiktok', 'instagram_reels_tiktok', 'content_insights', 'referral_bonus'];
+
+    public static function missionEvent(string $type): string
+    {
+        return match ($type) {
+            'story' => 'instagram_story', 'reels' => 'instagram_reels', default => $type,
+        };
+    }
+
+    public static function dynamicMission(object $mission): bool
+    {
+        return (json_decode($mission->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR)['point_policy'] ?? null) === 'current_rule';
+    }
+
+    public static function withMissionPoints(Builder $query, string $alias): Builder
+    {
+        $rules = DB::table('point_rules')->where('is_active', true)->where('effective_from', '<=', now())
+            ->where(fn ($q) => $q->whereNull('effective_until')->orWhere('effective_until', '>', now()))
+            ->groupBy('event_type')->selectRaw('event_type, MAX(points) as points, COUNT(*) as rule_count');
+
+        return $query->leftJoinSub($rules, 'current_points', 'current_points.event_type', '=', $alias.'.point_event')
+            ->addSelect('current_points.points as rule_points', 'current_points.rule_count');
+    }
+
+    public static function missionPoints(object $mission): int
+    {
+        if (! empty($mission->point_snapshot_json)) {
+            return (int) json_decode($mission->point_snapshot_json, true, flags: JSON_THROW_ON_ERROR)['points'];
+        }
+        if (self::dynamicMission($mission)) {
+            abort_unless((int) $mission->rule_count === 1, 503, 'Point policy is unavailable.');
+
+            return (int) $mission->rule_points;
+        }
+
+        return (int) $mission->point_value;
+    }
 
     public static function snapshot(string $event): array
     {

@@ -11,7 +11,7 @@ export function phaseOneFixture() {
     const program = { id: ids.program, name: 'Synthetic program', duration_days: 90, timezone: 'Asia/Jakarta', status: 'active' };
     const membership = { id: ids.membership, program_id: ids.program, program, user_id: ids.user, user: { id: ids.user, name: 'Synthetic test account' }, status: 'active', start_date: '2026-11-01', end_date: '2027-01-29' };
     const policies = ['program_terms', 'progress_data', 'leaderboard_display'].map((type) => ({ type, version: 'v1', url: 'https://example.test/policy', accepted: true }));
-    const mission = { id: ids.mission, program_id: ids.program, title: 'Synthetic mission', type: 'instagram_story', brief: 'Synthetic brief', deadline_at: '2027-01-01 10:00:00', point_value: 50, status: 'published', evidence: { mode: 'link', late_submission_allowed: false, late_revision_allowed: true } };
+    const mission = { id: ids.mission, program_id: ids.program, title: 'Synthetic mission', type: 'instagram_story', brief: 'Synthetic brief', publish_at: '2026-12-02 01:00:00', assignment_end_at: '2026-12-31 10:00:00', mission_duration_days: 1, deadline_at: '2027-01-01 10:00:00', recipient_count: 1, submitted_count: 0, point_value: 50, status: 'published', evidence: { mode: 'link', late_submission_allowed: false, late_revision_allowed: true } };
     const assignment = { ...mission, id: ids.assignment, mission_id: ids.mission, program_member_id: ids.membership, status: 'to_do', due_at: '2027-01-01 10:00:00', overdue: false, submissions: [] };
     let checked = false, activated = false, grant = false, agreementsAccepted = false;
     let weights = [{ id: ids.entry, measured_on: '2026-12-01', weight_kg: 60 }, { id: ids.agreement, measured_on: '2026-11-30', weight_kg: 61 }];
@@ -37,12 +37,26 @@ export function phaseOneFixture() {
             if (path.startsWith('/member/consents/')) { const policy = policies.find((policy) => path.endsWith(policy.type)); policy.accepted = req.method !== 'DELETE'; return respond(null, 204); }
             if (path === '/member/profile') { if (req.method === 'PATCH') { assert.ok(!('phone' in data)); profile = { ...profile, ...data }; } return respond({ data: profile }); }
             if (path === '/member/programs') return respond(collection([membership]));
-            if (path === '/admin/programs') return respond(collection([program]));
-            if (path === '/admin/program-members') { if (req.method === 'POST') { assert.equal(data.program_id, ids.program); return respond({ data: { ...membership, status: 'invited' } }, 201); } return respond(collection([membership])); }
-            if (path === '/admin/member-accounts') { assert.ok(data.name && data.email && data.phone); return respond({ data: { id: ids.user, name: data.name, status: 'inactive', role: 'member' } }, 201); }
+            if (path === '/registration/context') return respond({ data: { program: program.name, start_date: '2026-11-01', end_date: '2027-01-29', policies: Object.fromEntries(policies.slice(0, 2).map((policy) => [policy.type, { version: policy.version, url: policy.url }])) } });
+            if (path === '/admin/programs') { if (req.method === 'POST') return respond({ data: { ...program, ...data } }, 201); return respond(collection(state.multiplePrograms ? [program, { ...program, id: ids.mission, name: 'Second synthetic program' }] : [program])); }
+            if (path === `/admin/programs/${ids.program}/dashboard`) return respond({ data: {
+                today: '2026-12-02', timezone: program.timezone, active_kols: 1, pending_submissions: 0, checkins_today: 0, missions_due: 0,
+                checkin_trend: Array.from({ length: 7 }, (_, index) => ({ date: `2026-11-${24 + index}`, checkins: 0 })), due_missions: [], review_queue: [],
+            } });
+            if (/^\/admin\/programs\/[^/]+$/.test(path) && req.method === 'PATCH') return respond({ data: { ...program, ...data } });
+            if (path === '/admin/kol-accounts') return respond(collection([{ id: ids.user, name: membership.user.name, status: 'active' }]));
+            if (path.endsWith('/initial-measurements')) return respond({ data: { initial_weight_kg: null, initial_height_cm: null } });
+            if (path === '/admin/program-members') {
+                if (req.method === 'POST') { assert.equal(data.program_id, ids.program); return respond({ data: { ...membership, status: 'invited' } }, 201); }
+                if (state.failAdminMembers) return respond({}, state.failAdminMembers);
+                const page = Number(url.searchParams.get('page') ?? 1);
+                return respond({ ...collection(state.emptyAdminMembers ? [] : [membership], page), per_page: 25,
+                    next_page_url: state.adminPagination && page === 1 ? '/api/admin/program-members?page=2' : null,
+                    prev_page_url: state.adminPagination && page === 2 ? '/api/admin/program-members?page=1' : null });
+            }
             if (/^\/admin\/member-accounts\//.test(path)) { assert.ok(data.name && data.reason); return respond({ data: { id: ids.user, name: data.name } }); }
             if (/^\/admin\/program-members\/[^/]+$/.test(path) && req.method === 'PATCH') { assert.ok(data.start_date && data.end_date && data.reason); return respond({ data: { ...membership, ...data } }); }
-            if (/\/home$/.test(path)) { if (state.failMemberHome) return respond({}, state.failMemberHome); return respond({ data: { ...membership, timezone: program.timezone, today: '2026-12-02', day: 32, streak: checked ? 2 : 1, checkin_dates: checked ? ['2026-12-02', '2026-12-01'] : ['2026-12-01'], wallet_balance: checked ? 70 : 60, mission_reminders: [assignment] } }); }
+            if (/\/home$/.test(path)) { if (state.failMemberHome) return respond({}, state.failMemberHome); return respond({ data: { ...membership, timezone: program.timezone, today: '2026-12-02', day: 32, streak: checked ? 2 : 1, checkin_dates: checked ? ['2026-12-02', '2026-12-01'] : ['2026-12-01'], wallet_balance: checked ? 70 : 60, mission_reminders: [assignment], ...state.home } }); }
             if (/\/checkins$/.test(path)) { if (req.method === 'POST') { checked = true; return respond({ data: { id: ids.entry, checkin_date: '2026-12-02' } }, 201); } return respond(collection([{ id: ids.entry, checkin_date: '2026-12-02', checked_in_at: '2026-12-02 01:00:00', source: 'member' }])); }
             if (/\/wallet$/.test(path)) return respond({ balance: 60, transactions: collection([{ id: ids.entry, event_type: 'daily_checkin', points_delta: 10, ranking_eligible: true, created_at: '2026-12-02 01:00:00' }]) });
             if (/\/leaderboard$/.test(path)) return respond({ data: [{ rank: 1, display_name: 'Synthetic public name', points: 10 }], period: url.searchParams.get('period'), starts_on: '2026-11-30', ends_on: '2026-12-06' });
@@ -65,7 +79,7 @@ export function phaseOneFixture() {
             if (/\/(activities|photos)\/[^/]+$/.test(path)) return respond(null, 204);
             if (path === '/admin/missions') { if (req.method === 'POST') { assert.equal(data.program_id, ids.program); assert.equal(typeof data.evidence.late_submission_allowed, 'boolean'); return respond({ data: { ...mission, ...data } }, 201); } return respond(collection([mission])); }
             if (/\/missions\/[^/]+$/.test(path)) return respond({ data: { ...mission, ...data } });
-            if (/\/missions\/[^/]+\/assignments$/.test(path)) { assert.equal(data.program_member_id, ids.membership); return respond(undefined, 201); }
+            if (/\/missions\/[^/]+\/assignments$/.test(path)) return respond(collection([{ id: ids.assignment, program_member_id: ids.membership, name: membership.user.name, status: assignment.status, assigned_at: '2026-12-02 01:00:00', due_at: assignment.due_at }]));
             if (path === '/admin/mission-submissions') return respond(collection(assignment.status === 'submitted' ? [assignment] : []));
             if (/\/mission-assignments$/.test(path)) { state.lastMissionPage = url.searchParams.get('page'); return respond(state.pagination ? state.lastMissionPage === '2' ? { ...collection([], 2), prev_page_url: '/api/member/mission-assignments?page=1' } : { ...collection([assignment]), next_page_url: 'https://untrusted.test/api/member/mission-assignments?page=2' } : collection([assignment])); }
             if (/\/mission-assignments\/[^/]+$/.test(path)) return respond({ data: assignment });
@@ -80,7 +94,7 @@ export function phaseOneFixture() {
             if (/\/point-rules\//.test(path) || /\/(point-adjustments|reversal)$/.test(path)) { assert.ok(data.reason); if (path.endsWith('/point-adjustments')) { state.adjustmentKeys.push(data.idempotency_key); if (state.failAdjustment) { state.failAdjustment = false; return respond({}, 503); } } return respond(req.method === 'DELETE' ? null : { data: { id: ids.entry } }, req.method === 'DELETE' ? 204 : 200); }
             if (/\/privacy-requests$/.test(path)) { if (req.method === 'POST') { assert.match(data.idempotency_key, /^[a-z0-9_-]+$/); privacy.unshift({ id: ids.entry, type: data.type, status: data.type === 'export' ? 'completed' : 'pending', created_at: '2026-12-02 01:00:00' }); } return respond(req.method === 'POST' ? { data: privacy[0] } : collection(privacy), req.method === 'POST' ? 201 : 200); }
             if (/\/invitations$/.test(path)) return respond(req.method === 'DELETE' ? null : { data: { id: ids.entry, status: 'pending_manual_delivery', expires_at: '2026-12-03T00:00:00Z', invitation_url: 'http://fixture.test/activation#invitation_token=' + 'a'.repeat(64) } }, req.method === 'DELETE' ? 204 : 201);
-            if (/\/(approval|activation|transitions)$/.test(path)) { assert.ok(data.reason); membership.status = path.endsWith('/approval') ? 'approved' : data.status ?? 'active'; return respond(null, 204); }
+            if (/\/(approval|activation|transitions)$/.test(path)) { assert.ok(data.reason); if (state.failTransition && path.endsWith('/transitions')) return respond({}, state.failTransition); membership.status = path.endsWith('/approval') ? 'approved' : data.status ?? 'active'; return respond(null, 204); }
             return false;
         },
     };

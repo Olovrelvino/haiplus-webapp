@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 #[Fillable(['name', 'email', 'password'])]
@@ -70,7 +71,8 @@ class User extends Authenticatable
 
         return match ($this->role) {
             self::OPERATIONAL_ADMIN => true,
-            self::MEMBER => $this->programMemberships()->accessible()->exists(),
+            self::MEMBER => $this->programMemberships()->accessible()->exists()
+                || DB::table('kol_registrations')->where('user_id', $this->id)->exists(),
             default => false,
         };
     }

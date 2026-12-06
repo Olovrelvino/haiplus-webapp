@@ -60,22 +60,18 @@ class HaiMvpApiTest extends TestCase
         $this->actingAs($user->fresh())->getJson('/api/member/programs')->assertOk()->assertJsonPath('data.0.id', $membership);
     }
 
-    public function test_operational_intake_creates_only_inactive_member_accounts(): void
+    public function test_operational_intake_is_removed_even_with_privilege_injection(): void
     {
         $endpoint = '/api/admin/member-accounts';
         $payload = ['name' => 'New member', 'email' => 'new-member@example.test', 'phone' => '081234567890', 'role' => User::OPERATIONAL_ADMIN,
             'status' => 'active', 'password' => 'attempted-password', 'public_id' => (string) Str::uuid()];
-        $this->actingAs($this->member()->user)->postJson($endpoint, $payload)->assertForbidden();
+        $this->actingAs($this->member()->user)->postJson($endpoint, $payload)->assertNotFound();
         $this->actingAs($this->admin())->postJson($endpoint, ['email' => 'bad'])
-            ->assertUnprocessable()->assertJsonValidationErrors(['email', 'name']);
-        $id = $this->postJson($endpoint, $payload)->assertCreated()
-            ->assertJsonPath('data.status', 'inactive')->assertJsonPath('data.role', User::MEMBER)
-            ->assertJsonMissingPath('data.password')->json('data.id');
-        $this->postJson($endpoint, $payload)->assertConflict();
-        $this->assertNotSame($payload['public_id'], $id);
-        $account = User::query()->where('public_id', $id)->firstOrFail();
-        $this->assertFalse(password_verify($payload['password'], $account->password));
-        $this->assertDatabaseHas('audit_logs', ['action' => 'member_account.created', 'entity_id' => $account->id]);
+            ->assertNotFound();
+        $this->postJson($endpoint, $payload)->assertNotFound();
+        $this->assertDatabaseMissing('users', ['email' => $payload['email']]);
+        $this->assertDatabaseMissing('users', ['public_id' => $payload['public_id']]);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'member_account.created']);
     }
 
     public function test_consent_versions_and_profile_belong_to_the_authenticated_member(): void
@@ -118,7 +114,7 @@ class HaiMvpApiTest extends TestCase
         $this->getJson("/api/member/programs/{$another->public_id}/agreements")->assertNotFound();
     }
 
-    public function test_checkin_uses_the_program_date_and_retry_cannot_credit_twice(): void
+    public function test_checkin_uses_the_wib_date_and_retry_cannot_credit_twice(): void
     {
         $member = $this->member();
         $base = "/api/member/programs/{$member->public_id}";
@@ -136,7 +132,9 @@ class HaiMvpApiTest extends TestCase
         $this->getJson("{$base}/home")->assertOk()->assertJsonPath('data.day', 90);
         $this->travelTo(Carbon::parse('2026-11-27 18:00:00', 'UTC'));
 
-        $id = $this->postJson("{$base}/checkins", ['checkin_date' => '2026-11-01'])
+        $this->postJson("{$base}/checkins", ['checkin_date' => '2026-11-01'])
+            ->assertUnprocessable()->assertJsonValidationErrors('checkin_date');
+        $id = $this->postJson("{$base}/checkins", ['checkin_date' => '2026-11-28'])
             ->assertCreated()->assertJsonPath('data.checkin_date', '2026-11-28')->json('data.id');
         $this->postJson("{$base}/checkins")->assertOk()->assertJsonPath('data.id', $id);
         $this->assertDatabaseCount('daily_checkins', 1);
@@ -272,6 +270,7 @@ class HaiMvpApiTest extends TestCase
 
     public function test_operational_reports_exclude_body_data_and_point_adjustments_are_audited_and_idempotent(): void
     {
+        config(['hai.point_adjustments_enabled' => false]);
         $member = $this->member();
         $wallet = "/api/admin/program-members/{$member->public_id}/wallet";
         $url = "/api/admin/program-members/{$member->public_id}/point-adjustments";
@@ -300,6 +299,7 @@ class HaiMvpApiTest extends TestCase
 
     public function test_leaderboard_uses_configured_period_and_excludes_unapproved_disclosures_and_ineligible_events(): void
     {
+        config(['hai.leaderboard' => ['week_start' => null, 'tie_rule' => null, 'limit' => null]]);
         $program = $this->program();
         $first = $this->member($program);
         $second = $this->member($program);

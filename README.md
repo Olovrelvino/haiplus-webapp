@@ -47,11 +47,11 @@ Logger testing standar dan runner PowerShell tersedia di [panduan API Test Logge
 
 Semua path berikut diawali `/api`. Route Member menggunakan akun KOL aktif dan memeriksa kepemilikan keikutsertaan. Route Admin menggunakan izin Admin Operational.
 
-Admin Operational mencatat calon KOL lewat `POST /admin/member-accounts` dengan `name`, `email`, dan `phone`. Akun baru inactive. Approval enrollment diikuti undangan, OTP, profil, consent, dan agreement sebelum akun aktif.
+P0 3 Desember 2026: Login menyediakan Daftar Akun. KOL mendaftar tanpa tautan/token/approval, mengisi BB/TB privat dan consent berversi, lalu masuk dengan password sendiri. Server menentukan cohort; bila belum ada program, login/profil tetap tersedia. Admin mengelola enrollment dan fitur operasional, tanpa membuat credential. Invitation legacy dipertahankan. Acuan: [PRD Phase 1](docs/PRD_PHASE1.md), [kontrak API](docs/backend/API_CONTRACT.md), [demo terisolasi](docs/backend/PHASE1_DEMO.md), dan [hasil verifikasi](docs/backend/OPEN_REGISTRATION_REPORT.md).
 
 | Modul | Member KOL | Admin Operational |
 | --- | --- | --- |
-| Profil | `GET/PATCH /member/profile` untuk `name`, `display_name`, `instagram_handle`, `tiktok_handle`. HP diganti melalui `/member/phone-change` dan OTP. | — |
+| Profil | `GET/PATCH /member/profile` untuk `name`, `display_name`, `instagram_handle`, `tiktok_handle`. Penggantian HP setelah onboarding dan recovery nonaktif sesuai [kontrak API](docs/backend/API_CONTRACT.md). | — |
 | Consent | `GET /member/consents`, `POST /member/consents/{type}` dengan `version` dan `accepted`. `DELETE /member/consents/leaderboard_display` menghentikan publikasi nama. | — |
 | Program | `GET /member/programs`. `GET /member/programs/{membership}/home` memuat hari, streak, tanggal check-in, pengingat misi dan saldo. `/agreements` memuat metadata. | `GET /admin/programs`, `POST /admin/program-members` dengan `user_id`, `program_id`, `start_date`, `end_date`. `PATCH /admin/program-members/{id}/approval` dan `/activation` menerima `reason`. Aktivasi keikutsertaan mensyaratkan akun yang sudah aktif. |
 | Tracker | Di bawah `/member/programs/{membership}`, `POST /checkins` dan `GET/POST` pada `/weights`, `/activities`, `/photos`. Foto dikirim multipart dengan `photo`, `captured_on`, `angle`. | `GET /admin/program-members/{id}/checkins`, `GET /admin/programs/{program}/participation` dan `/participation/export`. |
