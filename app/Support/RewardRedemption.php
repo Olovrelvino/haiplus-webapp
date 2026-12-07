@@ -103,6 +103,7 @@ class RewardRedemption
                 ->lockForUpdate()->firstOrFail();
             $users = User::query()->whereIn('id', array_filter([$actorId, $member->user_id]))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $member->setRelation('user', $users->get($member->user_id));
+            abort_if($member->status === 'deleted' && in_array($action, ['approve', 'fulfill'], true), 409);
             abort_unless($member->user?->role === User::MEMBER, 404);
             if ($actorId !== null) {
                 $currentActor = $users->get($actorId);

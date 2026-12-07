@@ -16,7 +16,7 @@ export function programPage({ api, notifications, role, params, path, signal, re
             ?? (!params.has(key) ? programs.data.find((program) => program.status === 'active') ?? programs.data[0] : null);
         if (member) notifications.activate(selected ? `${prefix}/programs/${selected.id}` : null, selected?.id, { load: path !== '/member/notifications' });
         const selector = inputField(key, member ? 'Keikutsertaan program' : 'Program', { options: programs.data.map((program) => [program.id, `${program.program?.name ?? program.name}${program.status ? ` · ${program.status}` : ''}`]), value: selected?.id,
-            leadingIcon: path === '/admin/points' ? 'filter' : undefined });
+            leadingIcon: ['/admin/points', '/admin/reports'].includes(path) ? 'filter' : undefined });
         const switcher = el('form', { class: 'program-switcher' }, selector.node, el('button', { type: 'submit', class: 'button button--secondary' }, 'Pilih program'));
         if (path === '/admin/points') {
             switcher.classList.add('points-program-switcher');

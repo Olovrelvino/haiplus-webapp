@@ -7,8 +7,8 @@ export function adminBackTarget(path, params) {
     if (path === '/admin/members' && params.has('member')) {
         return ['Kembali ke daftar KOL', path, omit(key => key === 'member' || key.startsWith('checkin_'))];
     }
-    if (['/admin/participation', '/admin/reports'].includes(path) && params.has('member')) {
-        return ['Kembali ke daftar partisipasi', path, omit(key => ['member', 'history_page'].includes(key))];
+    if (path === '/admin/reports' && params.has('member')) {
+        return ['Kembali ke Reports', path, { ...omit(key => ['member', 'history_page'].includes(key)), view: 'participation' }];
     }
     if (path === '/admin/missions' && (params.has('mission') || params.has('editor'))) {
         return ['Kembali ke daftar misi', path, keep(['program', 'page', 'mission_query', 'mission_status'])];

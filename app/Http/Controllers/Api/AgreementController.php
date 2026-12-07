@@ -22,6 +22,7 @@ class AgreementController extends Controller
         try {
             $record = DB::transaction(function () use ($request, $programMember, $data, $key) {
                 $member = ProgramMember::query()->forKol()->where('public_id', $programMember)->lockForUpdate()->firstOrFail();
+                abort_if($member->status === 'deleted', 409);
                 abort_if(DB::table('agreements')->where('program_member_id', $member->id)->where('document_version', $data['document_version'])->exists(), 409);
                 DB::table('agreements')->where('program_member_id', $member->id)->where('status', 'pending')->update(['status' => 'superseded', 'updated_at' => now()]);
                 $id = DB::table('agreements')->insertGetId(['program_member_id' => $member->id, 'private_file_key' => $key,

@@ -29,7 +29,7 @@ class HaiPhaseOneDemoTest extends HaiApiTestCase
         $this->get($photo)->assertOk();
         $this->getJson($base.'/mission-assignments')->assertOk()->assertJsonCount(4, 'data');
         $this->getJson($base.'/wallet')->assertOk()->assertJsonCount(2, 'transactions.data');
-        $this->getJson($base.'/leaderboard?period=weekly')->assertOk()->assertJsonPath('data.0.display_name', 'DEMO Lokal');
+        $this->getJson($base.'/leaderboard?period=weekly')->assertOk()->assertJsonPath('data.0.display_name', $member->user->name);
         $this->actingAs($admin)->getJson('/api/admin/kol-accounts')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/admin/programs/'.$program->public_id.'/participation')->assertOk();
         $this->getJson('/api/admin/mission-submissions')->assertOk();

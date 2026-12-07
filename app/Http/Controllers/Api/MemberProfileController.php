@@ -11,6 +11,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class MemberProfileController extends Controller
@@ -30,10 +31,20 @@ class MemberProfileController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'display_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'required', 'string', 'max:32'],
-            'gender' => ['sometimes', 'nullable', 'in:male,female'],
+            'gender' => ['sometimes', 'nullable', 'string', 'in:male,female'],
             'instagram_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
             'tiktok_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
+        ], [
+            'gender.string' => 'Pilih gender Male atau Female.',
+            'gender.in' => 'Pilih gender Male atau Female.',
         ]);
+
+        if (array_key_exists('gender', $validated) && ! Schema::hasColumn('users', 'gender')) {
+            if ($validated['gender'] !== null) {
+                throw ValidationException::withMessages(['gender' => ['Gender belum dapat disimpan. Pembaruan database diperlukan oleh pengelola sistem.']]);
+            }
+            unset($validated['gender']);
+        }
 
         if (isset($validated['phone'])) {
             $validated['phone'] = IndonesianPhone::normalize($validated['phone']);
@@ -42,6 +53,7 @@ class MemberProfileController extends Controller
         try {
             $user = DB::transaction(function () use ($request, $validated): User {
                 $user = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                abort_unless($user->status === 'active', 403);
                 $before = $user->only(array_keys($validated));
                 if (isset($validated['phone'])) {
                     $phone = $validated['phone'];

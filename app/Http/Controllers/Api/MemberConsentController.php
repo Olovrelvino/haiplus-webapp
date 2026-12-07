@@ -18,6 +18,7 @@ class MemberConsentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $policies = collect(config('hai.policies'))
+            ->only(['program_terms', 'progress_data'])
             ->filter(fn (array $policy) => filled($policy['version']) && filled($policy['url']))
             ->map(fn (array $policy, string $type) => [
                 'type' => $type,
@@ -44,6 +45,7 @@ class MemberConsentController extends Controller
             $pending = ProgramMember::query()->where('user_id', $request->user()->id)->whereNotNull('self_registered_at')
                 ->where('status', 'approved')->orderBy('id')->lockForUpdate()->get();
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            abort_unless($user->status === 'active', 403);
 
             if (! MemberConsent::accepted($user, $type, $data['version'])) {
                 DB::table('user_consents')->insert([
@@ -62,15 +64,11 @@ class MemberConsentController extends Controller
         return response()->noContent();
     }
 
-    public function withdrawDisplay(Request $request): Response
-    {
-        return $this->withdraw($request, 'leaderboard_display');
-    }
-
     public function withdraw(Request $request, string $type): Response
     {
         DB::transaction(function () use ($request, $type): void {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            abort_unless($user->status === 'active', 403);
             DB::table('user_consents')->where('user_id', $user->id)
                 ->where('consent_type', $type)->whereNull('withdrawn_at')
                 ->update(['withdrawn_at' => now()]);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Models\User;
+use App\Support\AccountDeletion;
 use App\Support\AuditLog;
 use App\Support\MemberConsent;
 use App\Support\PrivateMedia;
@@ -12,11 +13,23 @@ use App\Support\PersonalDataCsv;
 use App\Support\TrackerAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 class PrivacyController extends Controller
 {
     private const TABLES = ['weights' => 'weight_entries', 'activities' => 'activity_logs', 'photos' => 'progress_photos'];
+
+    public function eraseAccount(Request $request)
+    {
+        AccountDeletion::erase($request->user());
+        $request->user()->refresh();
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return response()->noContent();
+    }
 
     public function update(Request $request, string $membership, string $kind, string $entry)
     {
@@ -79,11 +92,12 @@ class PrivacyController extends Controller
     public function store(Request $request, string $membership)
     {
         $member = $this->owned($request, $membership);
-        $data = $request->validate(['type' => ['required', 'in:export,delete_tracker'],
+        $data = $request->validate(['type' => ['required', 'in:export'],
             'idempotency_key' => ['required', 'alpha_dash:ascii', 'lowercase', 'max:128']]);
 
         return DB::transaction(function () use ($request, $member, $data) {
-            ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
+            $locked = ProgramMember::query()->whereKey($member->id)->lockForUpdate()->firstOrFail();
+            abort_if($locked->status === 'deleted', 403);
             $prior = DB::table('privacy_requests')->where('program_member_id', $member->id)->where('idempotency_key', $data['idempotency_key'])->first();
             if ($prior) {
                 abort_unless($prior->type === $data['type'], 409);
@@ -91,12 +105,12 @@ class PrivacyController extends Controller
                 return response()->json(['data' => ['id' => $prior->public_id, 'status' => $prior->status]]);
             }
             $id = DB::table('privacy_requests')->insertGetId(['program_member_id' => $member->id, 'type' => $data['type'],
-                'idempotency_key' => $data['idempotency_key'], 'status' => $data['type'] === 'export' ? 'completed' : 'pending',
-                'created_at' => now(), 'completed_at' => $data['type'] === 'export' ? now() : null]);
+                'idempotency_key' => $data['idempotency_key'], 'status' => 'completed',
+                'created_at' => now(), 'completed_at' => now()]);
             AuditLog::record($request->user()->id, 'privacy.requested', 'privacy_request', $id, 'Member data request.', [], ['type' => $data['type']]);
 
             return response()->json(['data' => ['id' => DB::table('privacy_requests')->where('id', $id)->value('public_id'),
-                'status' => $data['type'] === 'export' ? 'completed' : 'pending']], 201);
+                'status' => 'completed']], 201);
         }, 3);
     }
 

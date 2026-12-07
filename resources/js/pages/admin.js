@@ -8,6 +8,7 @@ import { walletPanel, leaderboardPanel } from './points.js';
 import { avatar } from '../layouts/shells.js';
 import { adminBackNavigation } from '../components/admin-back.js';
 import { bindPasswordValidation, passwordError, passwordHint } from '../auth/password-policy.js';
+import { reportAnalytics, reportView } from './reports.js';
 
 const eventTypes = ['onboarding', 'daily_checkin', 'weekly_reflection', 'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'content_insights', 'referral_bonus'];
 const transitions = { invited: ['approved', 'rejected'], approved: ['suspended', 'rejected'], active: ['suspended', 'completed'], suspended: ['active', 'rejected'] };
@@ -21,6 +22,7 @@ function socialAccount(label, glyph, handle, available, host) {
 }
 
 function kolProgramDay(member) {
+    if (member.status === 'deleted') return '—';
     const progress = member.progress;
     if (!progress || progress.program_day === null) return 'Belum tersedia';
     if (progress.state === 'pending_activation') return 'Menunggu aktivasi';
@@ -29,11 +31,13 @@ function kolProgramDay(member) {
 }
 
 function kolCheckinProgress(member) {
+    if (member.status === 'deleted' && !member.progress) return '—';
     const percentage = member.progress?.checkins?.percentage;
     return percentage == null ? el('span', { class: 'unavailable-value' }, 'Belum tersedia') : `${number(percentage)}%`;
 }
 
 function kolMissionProgress(member) {
+    if (member.status === 'deleted' && !member.progress) return '—';
     const missions = member.progress?.missions;
     if (!missions) return el('span', { class: 'unavailable-value' }, 'Belum tersedia');
     return el('div', { class: 'kol-progress' }, el('strong', { 'aria-label': `${number(missions.completed)} dari ${number(missions.total)} assignment disetujui` }, `${number(missions.completed)}/${number(missions.total)}`),
@@ -43,16 +47,18 @@ function kolMissionProgress(member) {
 function memberOperations(context, member, reload) {
     const { api, signal } = context;
     const base = `/admin/program-members/${member.id}`;
+    if (member.status === 'deleted') return section('Akun Deleted', facts([
+        ['Referensi anonim', member.user.name], ['Status', status('deleted')],
+        ['Tanggal penghapusan', date(member.deleted_at, 'Asia/Jakarta', true)],
+    ]), el('p', {}, 'Data pribadi telah dihapus. Akun tidak dapat diaktifkan atau dikoreksi kembali.'));
     return el('div', { class: 'kol-detail-grid kol-member-detail' },
-        section('Informasi Member', facts([['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan']])),
+        section('Informasi Member', facts([
+            ['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan'],
+            ['Gender', ({ male: 'Male', female: 'Female' })[member.user.gender] ?? 'Belum diisi'],
+        ]), el('p', {}, 'Nama, nomor HP, dan gender hanya dapat diubah oleh pemilik akun melalui Edit Profile.')),
         section('Akun Sosial Media',
             socialAccount('Instagram', 'instagram', member.user.instagram_handle, Object.hasOwn(member.user, 'instagram_handle'), 'instagram.com'),
             socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com')),
-        section('Koreksi Akun', mutationForm({ api, path: `/admin/member-accounts/${member.user_id}`, method: 'PATCH', signal, fields: [
-            inputField('name', 'Nama Lengkap', { value: member.user.name, maxlength: 255, autocomplete: 'name' }),
-            inputField('phone', 'Nomor HP', { type: 'tel', value: member.user.phone ?? '', maxlength: 32, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890' }),
-        ], body: ({ name, phone }) => ({ name, phone }), label: 'Simpan Perubahan',
-            confirm: 'Simpan perubahan nama dan nomor HP? Jika nomor berubah, sesi dan invitation lama tidak dapat digunakan kembali.', onSuccess: reload })),
         section('Status Kerja Sama',
             facts([['Status saat ini', status(member.status)], ['Program', member.program.name], ['Periode', `${date(member.start_date)} – ${date(member.end_date)}`]]),
             el('p', {}, 'Pilih Suspended jika KOL tidak menyelesaikan misi. Pilih Completed saat kerja sama selesai; server mengizinkannya mulai tanggal akhir program.'),
@@ -67,7 +73,8 @@ function memberOperations(context, member, reload) {
 export function adminMembers(context) {
     const { api, signal, params } = context;
     const page = params.get('page') ?? 1;
-    return remotePanel(() => api.request(`/admin/program-members?page=${page}`, { signal }), (result, reload) => {
+    const state = ['active', 'suspended', 'deleted'].includes(params.get('kol_status')) ? params.get('kol_status') : '';
+    return remotePanel(() => api.request(`/admin/program-members?${new URLSearchParams({ page, ...(state ? { status: state } : {}) })}`, { signal }), (result, reload) => {
         const listParams = Object.fromEntries([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
         if (params.has('member')) {
             const member = result.data.find((entry) => entry.id === params.get('member'));
@@ -77,8 +84,9 @@ export function adminMembers(context) {
         }
         const rows = result.data.map((member, index) => [
             number((result.from ?? ((Number(page) - 1) * (result.per_page ?? 25) + 1)) + index),
-            el('div', { class: 'kol-identity' }, el('strong', {}, member.user.name)),
-            el('div', { class: 'kol-period' }, el('span', {}, `${date(member.start_date)} – ${date(member.end_date)}`)),
+            el('div', { class: `kol-identity${member.deleted_at ? ' kol-identity--deleted' : ''}` }, el('strong', {}, member.user.name),
+                member.deleted_at ? el('small', {}, `Dihapus ${date(member.deleted_at, 'Asia/Jakarta')}`) : null),
+            el('div', { class: 'kol-period' }, el('span', {}, member.start_date ? `${date(member.start_date)} – ${date(member.end_date)}` : 'Tanpa program')),
             kolProgramDay(member), kolCheckinProgress(member), kolMissionProgress(member),
             el('span', { 'data-state': member.status }, status(member.status)),
             hashLink('Detail', '/admin/members', { ...listParams, member: member.id }),
@@ -99,13 +107,16 @@ export function adminMembers(context) {
 function kolFilters({ params }, list) {
     const query = inputField('kol_query', 'Cari nama KOL', { required: false, type: 'search', value: params.get('kol_query') ?? '', placeholder: 'Cari nama KOL' });
     query.input.before(icon('search'));
-    const state = el('input', { type: 'hidden', name: 'kol_status', value: ['active', 'suspended'].includes(params.get('kol_status')) ? params.get('kol_status') : '' });
+    const state = el('input', { type: 'hidden', name: 'kol_status', value: ['active', 'suspended', 'deleted'].includes(params.get('kol_status')) ? params.get('kol_status') : '' });
     const feedback = el('p', { role: 'status', class: 'kol-filter-feedback' });
     const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter cepat status KOL' },
-        [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended']].map(([value, label]) => {
+        [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([value, label]) => {
             const chip = button(label, () => {
-                state.value = value;
-                state.dispatchEvent(new Event('input', { bubbles: true }));
+                const next = new URLSearchParams(location.search);
+                next.delete('page');
+                next.delete('member');
+                value ? next.set('kol_status', value) : next.delete('kol_status');
+                navigate(`/admin/members${next.size ? `?${next}` : ''}`);
             }, 'secondary');
             chip.dataset.statusChip = value;
             return chip;
@@ -544,38 +555,55 @@ export function adminReview(context) {
         el('div', { class: 'review-grid' }, queue, detail));
 }
 
-export function adminParticipation(context, reports = false) {
+export function adminReports(context) {
     const { api, selected, signal, params } = context;
     if (!selected) return empty('Program belum tersedia.');
     const path = `/admin/programs/${selected.id}/participation`;
-    const route = reports ? '/admin/reports' : '/admin/participation';
+    const route = '/admin/reports';
+    const view = reportView(params);
+    const navigation = el('nav', { class: 'points-tabs reports-tabs', 'aria-label': 'Submenu Report' },
+        [['analytics', 'Analytic Programs'], ['participation', 'Partisipasi Member KOL']].map(([value, label]) => {
+            const link = hashLink(label, route, { ...Object.fromEntries([...params].filter(([key]) => !['member', 'history_page'].includes(key))), view: value });
+            if (view === value) link.setAttribute('aria-current', 'page');
+            return link;
+        }));
+    if (view === 'analytics') return el('div', { class: 'reports-page stack' }, navigation, reportAnalytics(context));
     const listParams = Object.fromEntries([...params].filter(([key]) => !['member', 'history_page'].includes(key)));
-    if (!reports) listParams.status = params.get('status') === 'suspended' ? 'suspended' : 'active';
+    listParams.view = 'participation';
+    listParams.status = params.has('status') ? params.get('status') : 'active';
     const requestParams = new URLSearchParams(params.has('member')
         ? { member: params.get('member') }
         : { page: params.get('page') ?? '1', q: params.get('q') ?? '', status: listParams.status ?? '' });
-    return remotePanel(() => api.request(`${path}?${requestParams}`, { signal }), (result) => {
+    const participation = remotePanel(() => api.request(`${path}?${requestParams}`, { signal }), (result) => {
         if (params.has('member')) {
             const member = result.data[0];
-            return [member ? el('div', { class: 'kol-detail-grid' },
+            return [member ? el('div', { class: 'kol-detail-grid reports-participation-detail' },
                 section('Informasi KOL', facts([
                     ['Nama KOL', member.name], ['Program', selected.name],
-                    ['Periode program', `${date(member.start_date)} ? ${date(member.end_date)}`],
-                    ['Hari Program', kolProgramDay(member)], ['Status kerja sama', status(member.status)],
-                    ['Timezone', selected.timezone],
+                    ['Periode program', `${date(member.start_date)} – ${date(member.end_date)}`],
+                    ['Status kerja sama', status(member.status)],
+                    ['Timezone laporan', 'WIB'],
+                    ...(member.deleted_at ? [['Tanggal penghapusan', date(member.deleted_at, 'Asia/Jakarta', true)]] : []),
                 ])),
-                section('Rekap Partisipasi', facts([
-                    ['Total check-in valid', number(member.progress.checkins.completed)],
-                    ['Persentase check-in', kolCheckinProgress(member)],
-                    ['Seluruh check-in tercatat', number(member.checkins)],
-                    ['Check-in terakhir', member.last_checkin_at ? date(member.last_checkin_at, selected.timezone, true) : 'Belum ada check-in'],
-                    ['Misi Submitted', number(member.submitted_missions)],
-                    ['Misi Approved / assignment', kolMissionProgress(member)],
-                    ['Saldo poin', number(member.point_balance)],
-                ])),
+                el('section', { class: 'panel stack reports-participation-summary', 'aria-labelledby': 'participation-summary-title' },
+                    el('h2', { id: 'participation-summary-title' }, 'Rekap Partisipasi'),
+                    el('div', { class: 'participation-summary-grid' },
+                        el('article', { class: 'participation-summary-card' }, el('h3', {}, 'Hari Program'),
+                            el('strong', { class: 'participation-summary-value' }, kolProgramDay(member))),
+                        el('article', { class: 'participation-summary-card submission-tracker' }, el('h3', {}, 'Total Check-in Valid'),
+                            el('strong', { class: 'participation-summary-value' }, member.progress?.checkins ? number(member.progress.checkins.completed) : 'Belum tersedia'),
+                            el('span', { class: 'participation-summary-caption' }, kolCheckinProgress(member)),
+                            member.progress?.checkins?.percentage != null ? el('progress', { max: 100, value: member.progress.checkins.percentage, 'aria-label': 'Persentase check-in program' }) : null,
+                            el('p', {}, `${number(member.checkins)} check-in tercatat`)),
+                        el('article', { class: 'participation-summary-card' }, el('h3', {}, 'Misi Selesai'),
+                            el('strong', { class: 'participation-summary-value' }, member.progress?.missions ? `${number(member.progress.missions.completed)}/${number(member.progress.missions.total)}` : 'Belum tersedia'),
+                            el('p', {}, 'Approved / total assignment'), el('p', {}, `${number(member.submitted_missions)} misi Submitted`)),
+                        el('article', { class: 'participation-summary-card' }, el('h3', {}, 'Saldo Poin'),
+                            el('strong', { class: 'participation-summary-value' }, member.point_balance == null ? 'Belum tersedia' : number(member.point_balance)))),
+                    el('p', { class: 'participation-summary-last' }, `Check-in terakhir: ${member.last_checkin_at ? date(member.last_checkin_at, 'Asia/Jakarta', true) : 'Belum ada check-in'}`)),
                 Object.assign(section('Riwayat Partisipasi',
                     collection(api, `/admin/program-members/${member.id}/checkins`, entry => [
-                        date(entry.checkin_date), date(entry.checked_in_at, selected.timezone, true),
+                        date(entry.checkin_date), date(entry.checked_in_at, 'Asia/Jakarta', true),
                         status('Tercatat'), entry.source,
                     ], { signal, headers: ['Tanggal Check-in', 'Waktu', 'Status', 'Sumber'], pageKey: 'history_page', page: params.get('history_page') ?? 1 })),
                 { className: 'panel stack kol-participation' }),
@@ -584,19 +612,19 @@ export function adminParticipation(context, reports = false) {
         const go = (changes) => navigate(`${route}?${new URLSearchParams({ ...listParams, ...changes, page: '1' })}`);
         const query = inputField('q', 'Cari nama KOL', { required: false, type: 'search', value: params.get('q') ?? '', placeholder: 'Cari nama KOL' });
         query.input.before(icon('search'));
-        const chips = el('div', { class: reports ? 'kol-status-chips' : 'tabs participation-status', role: 'group', 'aria-label': 'Filter status KOL' },
-            (reports ? [['', 'Semua'], ['active', 'Active'], ['approved', 'Approved'], ['invited', 'Invited'], ['suspended', 'Suspended'], ['completed', 'Completed'], ['rejected', 'Rejected']] : [['active', 'Active'], ['suspended', 'Suspended']]).map(([value, label]) => {
+        const chips = el('div', { class: 'tabs participation-status', role: 'group', 'aria-label': 'Filter status KOL' },
+            [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([value, label]) => {
                 const chip = button(label, () => go({ status: value, q: query.input.value.trim() }), 'secondary');
                 chip.setAttribute('aria-pressed', String((listParams.status ?? '') === value));
                 return chip;
             }));
-        const filters = el('form', { class: `table-tools kol-filters${reports ? '' : ' participation-toolbar'}`, onSubmit: event => {
+        const filters = el('form', { class: 'table-tools kol-filters participation-toolbar reports-table-toolbar', onSubmit: event => {
             event.preventDefault();
             go({ q: query.input.value.trim() });
         } }, query.node, button('Cari', () => go({ q: query.input.value.trim() }), 'secondary'), chips);
         const page = Number(result.current_page ?? 1);
         const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman partisipasi' },
-            el('p', {}, `Halaman ${number(page)} ? ${number(result.data.length)} KOL`));
+            el('p', {}, `Halaman ${number(page)} · ${number(result.data.length)} KOL`));
         for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
             if (result[key]) paging.append(hashLink(label, route, { ...listParams, page: new URL(result[key], location.origin).searchParams.get('page') }));
         }
@@ -604,19 +632,21 @@ export function adminParticipation(context, reports = false) {
             number((page - 1) * result.per_page + index + 1),
             el('div', { class: 'kol-identity' }, el('strong', {}, member.name)),
             kolProgramDay(member), number(member.progress.checkins.completed), kolCheckinProgress(member),
-            member.last_checkin_at ? date(member.last_checkin_at, selected.timezone, true) : 'Belum ada check-in',
+            member.last_checkin_at ? date(member.last_checkin_at, 'Asia/Jakarta', true) : 'Belum ada check-in',
             status(member.status), hashLink('Detail', route, { ...listParams, member: member.id }),
         ]);
-        const caption = el('p', { class: 'admin-subtitle' }, reports ? 'Laporan partisipasi program' : 'Partisipasi Member KOL dalam program terpilih');
-        const exportControl = downloadButton(api, reports ? 'Ekspor CSV partisipasi' : [icon('file-download'), 'Export CSV Partisipasi'], `/api${path}/export`, 'hai-participation.csv', signal);
+        const caption = el('h2', {}, 'Partisipasi Member KOL');
+        const exportFilters = new URLSearchParams({ q: params.get('q') ?? '', status: listParams.status });
+        const exportControl = downloadButton(api, [icon('file-download'), 'Export CSV Partisipasi'], `/api${path}/export?${exportFilters}`, 'hai-reports-participation.csv', signal);
         const list = el('div', { class: 'kol-list stack' },
                 el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
                 table(['No', 'Nama KOL', 'Hari Program', 'Total Check-in', 'Persentase Check-in', 'Check-in Terakhir', 'Status', 'Detail'], rows), paging);
-        if (reports) return [caption, exportControl, filters, list];
         exportControl.classList.add('participation-export');
         return el('div', { class: 'admin-participation stack' },
+            el('p', { class: 'admin-scope' }, 'Tabel dan CSV partisipasi mengikuti pencarian/status. Progres check-in memakai target 90 hari, terpisah dari compliance dan filter tanggal analytics.'),
             el('div', { class: 'participation-header' }, caption, exportControl), filters, list);
     }, signal);
+    return el('div', { class: 'reports-page stack' }, navigation, participation);
 }
 
 function ruleForm(context, rule, refresh) {
@@ -736,8 +766,7 @@ export function adminPoints(context) {
             ])), paging];
     }, signal);
     return el('div', { class: 'admin-points points-wallet-picker' }, caption,
-        el('div', { class: 'points-header-actions' }, el('button', { type: 'button', class: 'button button--secondary', disabled: true, title: 'Ekspor ledger belum tersedia dari API.' }, icon('file-download'), 'Ekspor CSV'),
-            el('button', { type: 'button', class: 'button button--primary', disabled: true, title: 'Pilih wallet KOL sebelum melakukan koreksi.' }, '+', 'Koreksi poin')),
+        el('div', { class: 'points-header-actions' }, el('button', { type: 'button', class: 'button button--secondary', disabled: true, title: 'Ekspor ledger belum tersedia dari API.' }, icon('file-download'), 'Ekspor CSV')),
         el('div', { class: 'points-toolbar' }, navigation, searchForm),
         el('section', { class: 'points-table-card', 'aria-label': 'Pilih wallet KOL' }, members));
 }
@@ -783,14 +812,14 @@ export function adminDashboard(context) {
         trend.classList.add('dashboard-trend-body');
         const trendCard = el('section', { class: 'panel stack' },
             el('div', { class: 'dashboard-trend-heading' }, el('h2', {}, 'Tren check-in harian'), controls),
-            trend, hashLink('Buka rekap partisipasi', '/admin/participation', Object.fromEntries(params)));
+            trend, hashLink('Buka Reports', '/admin/reports', Object.fromEntries(params)));
         return [
         el('div', { class: 'dashboard-heading' },
             el('p', { class: 'admin-scope' }, `${date(data.today, data.timezone)} · ${selected.name} · ${data.timezone}`)),
         el('div',{class:'admin-kpis'},
             kpi('KOL aktif',data.active_kols,'people','/admin/members',{program:selected.id,kol_status:'active'}),
             kpi('Submission perlu ditinjau',data.pending_submissions,'missions','/admin/submissions',{program:selected.id}),
-            kpi('Check-in hari ini',data.checkins_today,'calendar','/admin/participation',{program:selected.id}),
+            kpi('Check-in hari ini',data.checkins_today,'calendar','/admin/reports',{program:selected.id,view:'participation'}),
             kpi('Misi jatuh tempo 7 hari',data.missions_due,'rows','/admin/missions',{program:selected.id})),
         el('div',{class:'dashboard-columns'},
             trendCard,

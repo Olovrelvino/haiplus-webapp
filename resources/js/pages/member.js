@@ -9,7 +9,7 @@ import { programPanel } from '../components/program-time.js';
 import { consentDocuments } from '../components/consent-documents.js';
 import { section, facts, status, number, date, remotePanel, hashLink, externalLink, downloadFile, empty } from '../components/data.js';
 
-export const policyNames = { program_terms: 'Ketentuan program', progress_data: 'Pemrosesan tracker pribadi', leaderboard_display: 'Nama publik pada leaderboard' };
+export const policyNames = { program_terms: 'Ketentuan program', progress_data: 'Pemrosesan tracker pribadi' };
 
 export function consentPanel(context) {
     const { api, policies, signal, refresh } = context;
@@ -83,17 +83,22 @@ export function homePage(context) {
                     link.className = 'home-mission-card';
                     return link;
                 }) : empty('Tidak ada misi yang perlu dikirim saat ini.')),
-            el('div', { class: 'home-stats' },
-                homeCard('home-balance', [icon('wallet'), el('strong', { class: 'metric' }, number(data.wallet_balance)), el('span', {}, 'Saldo poin')], { membership: selected.id, view: 'ledger' }),
-                homeCard('home-ranking', [icon('trophy'), el('strong', {}, 'Lihat ranking'), el('span', {}, 'Peringkat mingguan')], { membership: selected.id })),
-            section('Pintasan', el('div', { class: 'home-shortcuts' }, hashLink([icon('tracker'), el('strong', {}, 'Progress saya'), el('span', {}, 'Berat & foto')], '/member/tracker', { membership: selected.id }), hashLink([icon('people'), el('strong', {}, 'Catat aktivitas'), el('span', {}, 'Jalan, gym, dll.')], '/member/tracker', { membership: selected.id, tab: 'activities' }))),
+            section('Pintasan', el('div', { class: 'home-stats' },
+                homeCard('wallet', 'Saldo poin', number(data.wallet_balance), '/member/rewards', { membership: selected.id, view: 'ledger' }),
+                homeCard('trophy', 'Lihat ranking', 'Peringkat program', '/member/rewards', { membership: selected.id }),
+                homeCard('tracker', 'Progress saya', 'Berat & foto', '/member/tracker', { membership: selected.id }),
+                homeCard('people', 'Catat aktivitas', 'Jalan, gym, dll.', '/member/tracker', { membership: selected.id, tab: 'activities' }))),
         );
     }));
 }
 
-function homeCard(className, children, params) {
-    const link = hashLink(children, '/member/rewards', params);
-    link.className = `home-stat-link ${className}`;
+function homeCard(iconName, label, detail, path, params) {
+    const link = hashLink([
+        el('span', { class: 'home-shortcut-icon' }, icon(iconName)),
+        el('strong', {}, label),
+        el('span', { class: 'home-shortcut-detail' }, detail),
+    ], path, params);
+    link.className = 'home-stat-link';
     return link;
 }
 
@@ -137,33 +142,37 @@ export function profilePage(context) {
                 const phone = inputField('phone', 'Nomor Telepon', { type: 'tel', value: data.phone, required: Boolean(data.phone), maxlength: 32, autocomplete: 'tel', placeholder: '08xxxxxxxxxx', help: 'Gunakan nomor seluler Indonesia, diawali 08 atau +62.' });
                 gender = inputField('gender', 'Male', { type: 'radio', value: 'male', required: false });
                 gender.input.checked = data.gender === 'male';
-                const female = el('input', { type: 'radio', name: 'gender', value: 'female', checked: data.gender === 'female', 'aria-describedby': gender.error.id });
-                gender.node = el('fieldset', { class: 'profile-gender', 'aria-describedby': gender.error.id },
+                const male = gender.input;
+                const female = el('input', { id: `${male.id}-female`, type: 'radio', name: 'gender', value: 'female', checked: data.gender === 'female', 'aria-describedby': gender.error.id });
+                gender.node = el('fieldset', { class: 'profile-gender', tabindex: '-1', 'aria-describedby': gender.error.id },
                     el('legend', {}, 'Gender'),
                     el('div', { class: 'profile-radio-options' },
-                        el('label', {}, gender.input, el('span', {}, 'Male')),
-                        el('label', {}, female, el('span', {}, 'Female'))), gender.error);
+                        el('label', { for: male.id }, male, el('span', {}, 'Male')),
+                        el('label', { for: female.id }, female, el('span', {}, 'Female'))), gender.error);
+                gender.input = gender.node;
                 fields.push(phone, gender);
             }
             const form = mutationForm({ api, path: '/member/profile', method: 'PATCH', signal, label: 'Simpan Perubahan', fields,
                     body: values => {
-                        if (gender) values.gender = gender.node.querySelector('input:checked')?.value ?? null;
+                        if (gender) values.gender = gender.node.querySelector('input[name="gender"]:checked')?.value ?? null;
                         if (!social && !data.phone && !values.phone.trim()) delete values.phone;
                         return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === '' ? null : value]));
                     },
                     onSuccess: () => { if (!social) window.dispatchEvent(new Event('hai:identity')); reloadProfile(); },
                 });
-            if (gender) {
-                const observer = new MutationObserver(() => { gender.node.disabled = gender.input.disabled; });
-                observer.observe(gender.input, { attributes: true, attributeFilter: ['disabled'] });
-                signal?.addEventListener('abort', () => observer.disconnect(), { once: true });
-            }
             return section(social ? 'Username sosial media' : 'Informasi pribadi', form);
         }, signal);
     }
     if (path === '/member/profile/data-rights') return [
         selected ? privacyPanel(context) : registrationMeasurements(context),
-        hashLink('Kelola persetujuan', '/member/profile/privacy', { membership: selected?.id, program_page: params.get('program_page') }),
+        privacyAction({ signal, type: 'delete_account',
+            description: 'Hapus akun dan data pribadi Anda secara permanen tanpa persetujuan Admin. Histori laporan dan transaksi yang diperlukan tetap disimpan dengan referensi anonim.',
+            confirm: 'Hapus akun secara permanen? Data pribadi dan berkas Anda akan dihapus, seluruh sesi akan diakhiri, dan akun ini tidak dapat digunakan kembali. Tindakan ini tidak dapat dibatalkan.',
+            run: async () => {
+                await api.request('/member/account', { method: 'DELETE', signal });
+                location.replace('/login');
+                return 'Akun berhasil dihapus.';
+            } }),
     ];
     if (path === '/member/profile/privacy') return privacySettings(context);
     return remotePanel(() => api.request('/member/profile', { signal }), ({ data }) => [
@@ -181,16 +190,7 @@ export function profilePage(context) {
 
 function privacySettings(context) {
     return el('div', { class: 'stack privacy-settings' },
-        el('div', { class: 'panel' }, consentDocuments(context.policies, 'h2')),
-        withdrawalPanel(context));
-}
-
-function withdrawalPanel({ api, policies, signal, refresh }) {
-    return section('Pencabutan persetujuan', el('p', {}, 'Pencabutan membatasi akses fitur terkait dan tidak otomatis menghapus data historis.'),
-        policies.filter(policy => ['program_terms', 'progress_data'].includes(policy.type) && policy.accepted).map(policy =>
-            mutationForm({ api, path: `/member/consents/${policy.type}`, method: 'DELETE', signal,
-                label: `Cabut persetujuan ${policyNames[policy.type]}`,
-                confirm: `${policyNames[policy.type]} akan dicabut. Akses fitur terkait akan dibatasi. Lanjutkan?`, onSuccess: refresh })));
+        el('div', { class: 'panel' }, consentDocuments(context.policies, 'h2')));
 }
 
 function registrationMeasurements(context) {
@@ -199,46 +199,41 @@ function registrationMeasurements(context) {
         privacyAction({ signal, type: 'export', description: 'Unduh berat dan tinggi awal pendaftaran Anda dalam file CSV.',
             confirm: 'Unduh BB/TB awal pendaftaran? Simpan file ini di tempat yang aman.',
             run: () => downloadFile(api, '/api/member/registration?format=csv', `hai-data-pendaftaran-${new Date().toISOString().slice(0, 10)}.csv`, signal) }),
-        privacyAction({ signal, type: 'delete_tracker', description: 'Hapus BB/TB awal pendaftaran yang belum terikat program sesuai mekanisme yang berlaku.',
-            confirm: 'BB/TB awal pendaftaran akan dihapus langsung setelah konfirmasi sesuai mekanisme yang berlaku. Tindakan ini tidak dapat dibatalkan. Lanjutkan?',
-            run: async () => { await api.request('/member/registration', { method: 'DELETE', signal }); return 'BB/TB awal pendaftaran telah dihapus.'; } }),
     );
 }
 
 function privacyPanel({ api, base, signal }) {
     const filename = entry => `hai-data-pribadi-program-${base.split('/').pop()}-${entry.created_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10)}.csv`;
-    const actions = ['export', 'delete_tracker'].map(type => {
-        let key, completed;
-        return privacyAction({ signal, type,
-            description: type === 'export' ? 'Unduh salinan data pribadi program ini dalam file CSV.' : 'Ajukan penghapusan BB/TB awal, catatan berat, aktivitas, dan foto tracker program ini. Ledger, audit, dan agreement tetap disimpan sesuai ketentuan.',
-            confirm: type === 'export' ? 'Unduh data pribadi program ini? Simpan file CSV di tempat yang aman.' : 'Ajukan penghapusan seluruh tracker pada program ini? Permintaan diproses maintenance. Setelah diproses, data tidak dapat dipulihkan. Ledger, audit, dan agreement tetap disimpan sesuai ketentuan.',
+    let key, completed;
+    return el('div', { class: 'privacy-actions' }, privacyAction({ signal, type: 'export',
+            description: 'Unduh salinan data pribadi program ini dalam file CSV.',
+            confirm: 'Unduh data pribadi program ini? Simpan file CSV di tempat yang aman.',
             run: async () => {
                 key ??= crypto.randomUUID();
-                completed ??= (await api.request(`${base}/privacy-requests`, { method: 'POST', body: { type, idempotency_key: key }, signal })).data;
+                completed ??= (await api.request(`${base}/privacy-requests`, { method: 'POST', body: { type: 'export', idempotency_key: key }, signal })).data;
                 if (signal?.aborted) return;
-                if (type === 'export' && completed.status === 'completed') {
+                if (completed.status === 'completed') {
                     await downloadFile(api, `/api${base}/privacy-requests/${completed.id}/export`, filename(completed), signal);
                 }
-                const message = type === 'delete_tracker' ? 'Permintaan penghapusan telah diterima dan akan diproses maintenance.' : completed.status === 'completed' ? 'Unduhan CSV telah dimulai.' : 'Ekspor sedang diproses.';
+                const message = completed.status === 'completed' ? 'Unduhan CSV telah dimulai.' : 'Ekspor sedang diproses.';
                 key = undefined; completed = undefined;
                 return message;
             },
-        });
-    });
-    return el('div', { class: 'privacy-actions' }, actions);
+        }));
 }
 
 function privacyAction({ signal, type, description, confirm, run }) {
-    const destructive = type === 'delete_tracker';
-    const label = destructive ? 'Ajukan Penghapusan' : 'Ekspor Data';
+    const destructive = type === 'delete_account';
+    const label = destructive ? 'Hapus Akun' : 'Ekspor Data';
     const titleId = `privacy-${type}-title`;
     const descriptionId = `privacy-${type}-description`;
     const feedback = el('p', { hidden: true, 'aria-live': 'polite' });
     const cancel = button('Batal', () => dialog.close(), 'secondary');
-    const approve = button(destructive ? 'Ajukan Penghapusan' : 'Unduh CSV', async () => {
+    const approve = button(destructive ? 'Hapus Akun' : 'Unduh CSV', async () => {
+        if (control.disabled) return;
         dialog.close();
         control.disabled = true;
-        control.textContent = destructive ? 'Mengajukan…' : 'Menyiapkan CSV…';
+        control.textContent = destructive ? 'Menghapus…' : 'Menyiapkan CSV…';
         card.setAttribute('aria-busy', 'true');
         feedback.hidden = true;
         try {
@@ -251,7 +246,7 @@ function privacyAction({ signal, type, description, confirm, run }) {
         } catch (error) {
             if (signal?.aborted) return;
             feedback.className = 'form-feedback';
-            feedback.textContent = `${destructive ? 'Permintaan belum dapat diproses.' : 'CSV belum dapat diunduh.'} Coba lagi.${error.retryAfter ? ` Tunggu ${error.retryAfter} detik.` : ''}`;
+            feedback.textContent = `${destructive ? 'Akun belum dapat dihapus.' : 'CSV belum dapat diunduh.'} Coba lagi.${error.retryAfter ? ` Tunggu ${error.retryAfter} detik.` : ''}`;
             feedback.hidden = false;
             showToast(feedback.textContent, 'error');
         } finally {
@@ -267,6 +262,6 @@ function privacyAction({ signal, type, description, confirm, run }) {
     signal?.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, { once: true });
     const card = el('section', { class: `panel stack privacy-action${destructive ? ' privacy-action--danger' : ''}` },
         el('span', { class: 'entry-icon' }, icon(destructive ? 'trash' : 'file-download')),
-        el('h2', {}, destructive ? 'Penghapusan Data Pribadi' : 'Ekspor Data Pribadi'), el('p', {}, description), control, feedback, dialog);
+        el('h2', {}, destructive ? 'Hapus Akun' : 'Ekspor Data Pribadi'), el('p', {}, description), control, feedback, dialog);
     return card;
 }

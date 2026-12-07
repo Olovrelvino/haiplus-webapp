@@ -52,6 +52,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
         Route::patch('/admin/account', [SessionController::class, 'updateAccount'])->middleware('can:manage-program-members');
         Route::patch('/admin/account/password', [SessionController::class, 'updatePassword'])->middleware(['can:manage-program-members', 'throttle:hai-login']);
         Route::get('/member/registration', [RegistrationController::class, 'accountData'])->middleware('can:access-own-privacy');
+        Route::delete('/member/account', [PrivacyController::class, 'eraseAccount'])->middleware('can:access-own-privacy');
         Route::delete('/member/registration', [RegistrationController::class, 'eraseAccountData'])->middleware('can:access-own-privacy');
         Route::get('/member/message-deliveries', [MessageDeliveryController::class, 'index'])->middleware('can:access-own-privacy');
         Route::prefix('member/programs/{membership}')->middleware('can:access-own-privacy')->group(function (): void {
@@ -67,8 +68,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::patch('/profile', [MemberProfileController::class, 'update']);
             Route::get('/consents', [MemberConsentController::class, 'index']);
             Route::post('/consents/{type}', [MemberConsentController::class, 'store'])
-                ->whereIn('type', ['program_terms', 'progress_data', 'leaderboard_display']);
-            Route::delete('/consents/leaderboard_display', [MemberConsentController::class, 'withdrawDisplay']);
+                ->whereIn('type', ['program_terms', 'progress_data']);
             Route::delete('/consents/{type}', [MemberConsentController::class, 'withdraw'])->whereIn('type', ['program_terms', 'progress_data']);
             Route::get('/programs', [MemberProgramController::class, 'index']);
 

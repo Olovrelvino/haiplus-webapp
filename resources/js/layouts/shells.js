@@ -27,12 +27,17 @@ export function roleLayout({ user, route, content, onLogout, notifications, sign
         if (route.path.startsWith('/member/profile/')) {
             main.classList.add('profile-subpage');
             const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program_page'].includes(key)));
-            const back = routeLink('Kembali ke Profile', `/member/profile${query.size ? `?${query}` : ''}`, 'profile-back');
+            const back = routeLink([icon('arrow-left'), el('span', {}, 'Kembali ke Profile')], `/member/profile${query.size ? `?${query}` : ''}`, 'profile-back');
             main.querySelector('h1').before(back);
         }
         if (route.path === '/member/notifications') {
             const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program_page'].includes(key)));
             main.querySelector('h1').before(routeLink('Kembali', `/member/home${query.size ? `?${query}` : ''}`, 'member-back'));
+        }
+        if (route.path === '/member/leaderboard') {
+            const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program_page'].includes(key)));
+            main.querySelector('h1').before(routeLink([icon('arrow-left'), el('span', {}, 'Kembali ke Rewards')],
+                `/member/rewards${query.size ? `?${query}` : ''}`, 'profile-back'));
         }
         if (detail) { main.classList.add('mission-detail-page'); main.querySelector('h1').textContent = 'Detail misi'; }
         if (['/member/home', '/member/profile'].includes(route.path)) main.querySelector('h1').classList.add('sr-only');
@@ -54,7 +59,8 @@ export function roleLayout({ user, route, content, onLogout, notifications, sign
             logout.replaceChildren(icon('log-out'), el('span', {}, 'Keluar Akun'));
             main.append(el('div', { class: 'profile-logout' }, logout));
         }
-        return el('div', { class: 'member-shell member-app' }, main, navigation(memberRoutes, route.path, 'member-nav', params));
+        return el('div', { class: 'member-shell member-app' }, main, navigation(memberRoutes,
+            route.path === '/member/leaderboard' ? '/member/rewards' : route.path, 'member-nav', params));
     }
 
     const nav = navigation(adminRoutes, route.path, 'admin-nav', params);
@@ -66,6 +72,7 @@ export function roleLayout({ user, route, content, onLogout, notifications, sign
         }
     });
     main.classList.add(`admin-page--${route.path.split('/').at(-1)}`);
+    if (route.path === '/admin/reports' && params.has('member')) main.querySelector('h1').textContent = 'Reports · Detail Partisipasi';
     if (route.path === '/admin/members' && params.has('member')) main.querySelector('h1').textContent = 'Detail KOL';
     if (route.path === '/admin/missions' && params.has('mission') && !params.has('editor')) {
         main.querySelector('h1').textContent = 'Detail misi';

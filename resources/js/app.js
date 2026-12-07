@@ -12,9 +12,9 @@ import { homePage, profilePage } from './pages/member.js';
 import { notificationPage, createNotificationState } from './pages/notifications.js';
 import { trackerPage } from './pages/tracker.js';
 import { memberMissions } from './pages/missions.js';
-import { memberPoints } from './pages/points.js';
+import { memberPoints, memberLeaderboard } from './pages/points.js';
 import { adminRewards } from './pages/rewards.js';
-import { adminDashboard, adminMembers, adminMissions, adminReview, adminParticipation, adminPoints, adminProfile } from './pages/admin.js';
+import { adminDashboard, adminMembers, adminMissions, adminReview, adminReports, adminPoints, adminProfile } from './pages/admin.js';
 
 const root = document.getElementById('app');
 const api = createApiClient({ onUnauthorized: () => {
@@ -30,11 +30,10 @@ let historyIndex = history.state?.haiIndex ?? 0;
 history.replaceState({ ...history.state, haiIndex: historyIndex }, '', location.href);
 const pageRenderers = {
     '/member/home': homePage, '/member/tracker': trackerPage, '/member/missions': memberMissions,
-    '/member/rewards': memberPoints, '/member/profile': profilePage, '/member/notifications': notificationPage,
+    '/member/rewards': memberPoints, '/member/leaderboard': memberLeaderboard, '/member/profile': profilePage, '/member/notifications': notificationPage,
     ...Object.fromEntries(memberProfileRoutes.map(({ path }) => [path, profilePage])),
     '/admin/dashboard': adminDashboard, '/admin/members': adminMembers, '/admin/missions': adminMissions,
-    '/admin/submissions': adminReview, '/admin/participation': adminParticipation, '/admin/points': adminPoints,
-    '/admin/reports': (context) => adminParticipation(context, true),
+    '/admin/submissions': adminReview, '/admin/points': adminPoints, '/admin/reports': adminReports,
 };
 
 async function endSession(event) {

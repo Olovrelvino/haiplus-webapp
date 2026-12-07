@@ -13,7 +13,6 @@ return [
     'operational_mission_points_enabled' => env('HAI_OPERATIONAL_MISSION_POINTS_ENABLED', false),
     'mission_ranking_eligible' => env('HAI_MISSION_RANKING_ELIGIBLE'),
     'leaderboard' => [
-        'week_start' => env('HAI_LEADERBOARD_WEEK_START'),
         'tie_rule' => env('HAI_LEADERBOARD_TIE_RULE'),
         'limit' => env('HAI_LEADERBOARD_LIMIT'),
     ],
@@ -25,10 +24,6 @@ return [
         'progress_data' => [
             'version' => env('HAI_PROGRESS_POLICY_VERSION'),
             'url' => env('HAI_PROGRESS_POLICY_URL'),
-        ],
-        'leaderboard_display' => [
-            'version' => env('HAI_LEADERBOARD_DISPLAY_VERSION'),
-            'url' => env('HAI_LEADERBOARD_DISPLAY_URL'),
         ],
     ],
     'uploads' => [

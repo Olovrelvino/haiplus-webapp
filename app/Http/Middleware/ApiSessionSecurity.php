@@ -11,7 +11,7 @@ class ApiSessionSecurity
     public function handle(Request $request, Closure $next)
     {
         if ($request->user() && ($request->session()->has('auth_version') || $request->session()->has(Auth::guard('web')->getName()))
-            && ($request->session()->get('auth_version') === null
+            && ($request->user()->status === 'deleted' || $request->session()->get('auth_version') === null
                 || (int) $request->session()->get('auth_version') !== (int) $request->user()->auth_version)) {
             Auth::guard('web')->logout();
             $request->session()->invalidate();

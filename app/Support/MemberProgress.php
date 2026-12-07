@@ -43,6 +43,7 @@ class MemberProgress
         $totalDays = (int) $start->diffInDays($end) + 1;
         $joined = $member->joined_at ? CarbonImmutable::parse($member->joined_at, 'UTC')->setTimezone($timezone) : null;
         $state = match (true) {
+            $member->status === 'deleted' => 'deleted',
             in_array($member->status, ['invited', 'approved'], true) => 'pending_activation',
             $member->status === 'rejected' => 'rejected',
             $now->lt($start) => 'not_started',

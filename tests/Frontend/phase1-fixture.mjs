@@ -10,7 +10,7 @@ export const ids = {
 export function phaseOneFixture() {
     const program = { id: ids.program, name: 'Synthetic program', duration_days: 90, timezone: 'Asia/Jakarta', status: 'active' };
     const membership = { id: ids.membership, program_id: ids.program, program, user_id: ids.user, user: { id: ids.user, name: 'Synthetic test account' }, status: 'active', start_date: '2026-11-01', end_date: '2027-01-29' };
-    const policies = ['program_terms', 'progress_data', 'leaderboard_display'].map((type) => ({ type, version: 'v1', url: 'https://example.test/policy', accepted: true }));
+    const policies = ['program_terms', 'progress_data'].map((type) => ({ type, version: 'v1', url: 'https://example.test/policy', accepted: true }));
     const mission = { id: ids.mission, program_id: ids.program, title: 'Synthetic mission', type: 'instagram_story', brief: 'Synthetic brief', publish_at: '2026-12-02 01:00:00', assignment_end_at: '2026-12-31 10:00:00', mission_duration_days: 1, deadline_at: '2027-01-01 10:00:00', recipient_count: 1, submitted_count: 0, point_value: 50, status: 'published', evidence: { mode: 'link', late_submission_allowed: false, late_revision_allowed: true } };
     const assignment = { ...mission, id: ids.assignment, mission_id: ids.mission, program_member_id: ids.membership, status: 'to_do', due_at: '2027-01-01 10:00:00', overdue: false, submissions: [] };
     let checked = false, activated = false, grant = false, agreementsAccepted = false;
@@ -59,7 +59,7 @@ export function phaseOneFixture() {
             if (/\/home$/.test(path)) { if (state.failMemberHome) return respond({}, state.failMemberHome); return respond({ data: { ...membership, timezone: program.timezone, today: '2026-12-02', day: 32, streak: checked ? 2 : 1, checkin_dates: checked ? ['2026-12-02', '2026-12-01'] : ['2026-12-01'], wallet_balance: checked ? 70 : 60, mission_reminders: [assignment], ...state.home } }); }
             if (/\/checkins$/.test(path)) { if (req.method === 'POST') { checked = true; return respond({ data: { id: ids.entry, checkin_date: '2026-12-02' } }, 201); } return respond(collection([{ id: ids.entry, checkin_date: '2026-12-02', checked_in_at: '2026-12-02 01:00:00', source: 'member' }])); }
             if (/\/wallet$/.test(path)) return respond({ balance: 60, transactions: collection([{ id: ids.entry, event_type: 'daily_checkin', points_delta: 10, ranking_eligible: true, created_at: '2026-12-02 01:00:00' }]) });
-            if (/\/leaderboard$/.test(path)) return respond({ data: [{ rank: 1, display_name: 'Synthetic public name', points: 10 }], period: url.searchParams.get('period'), starts_on: '2026-11-30', ends_on: '2026-12-06' });
+            if (/\/leaderboard$/.test(path)) return respond({ data: [{ rank: 1, display_name: profile.name, points: 10 }], period: 'lifecycle', starts_on: membership.start_date, ends_on: membership.end_date });
             if (/\/participation$/.test(path)) return respond(collection([{ ...membership, checkins: 1, submitted_missions: 0, approved_missions: 0, point_balance: 60 }]));
             if (/\/agreements$/.test(path)) { if (req.method === 'POST') { assert.ok(multipart); return respond({ data: agreements()[0] }, 201); } return respond(collection(agreements())); }
             if (/\/acceptance$/.test(path)) { assert.equal(data.accepted, true); assert.equal(data.document_version, 'v1'); agreementsAccepted = true; return respond(null, 204); }

@@ -572,7 +572,7 @@ try {
     await click('.wallet-card a'); await waitFor('document.querySelector(".ledger-entry")');
     assert.ok(await evaluate('document.querySelector(".ledger-entry").textContent.includes("Daily check-in")'));
     await click('main a[href^="#/member/rewards"]'); await waitFor('document.querySelector(".leaderboard-podium")');
-    await evaluate('[...document.querySelectorAll("a")].find(a=>a.textContent==="Bulanan").click()'); await waitFor('location.hash.includes("monthly") && !document.querySelector("[aria-busy=true]")');
+    assert.equal(await evaluate('document.querySelectorAll(".leaderboard-tabs").length'), 0);
     for (const width of [320,390,768,1440]) { await viewport(width); await inspect('phase1-wallet', width); }
     await screenshot('phase1-wallet-1440');
     await viewport(390); await evaluate('location.hash="/member/profile"'); await waitFor('document.querySelector(".profile-hero")');
@@ -690,7 +690,7 @@ try {
     await evaluate('location.hash="/admin/submissions?assignment=' + ids.assignment + '"'); await waitFor('document.body.textContent.includes("Batalkan assignment") && !document.querySelector("[aria-busy=true]")');
     await openDisclosure('Batalkan assignment'); await waitFor('[...document.querySelectorAll("button")].some(b=>b.textContent==="Batalkan assignment")');
     await fillSubmit('Batalkan assignment', { reason: 'Synthetic disqualification' }); await waitFor('!document.querySelector("[aria-busy=true]")'); assert.equal(phase.assignment.status, 'cancelled');
-    for (const route of ['/admin/members','/admin/participation','/admin/submissions','/admin/points']) {
+    for (const route of ['/admin/members','/admin/reports','/admin/submissions','/admin/points']) {
         await evaluate('location.hash=' + JSON.stringify(route)); await waitFor('document.querySelector(".async-panel") && !document.querySelector("[aria-busy=true]")');
         for (const width of [320,390,768,1440]) { await viewport(width); await inspect('phase1-' + route.split('/').at(-1), width); }
     }
@@ -705,7 +705,7 @@ try {
     assert.equal(await evaluate('location.hash'), '');
     assert.equal(await evaluate('sessionStorage.length+localStorage.length'), 0);
     await viewport(390); await inspect('phase1-activation', 390);
-    await fillSubmit('Aktifkan akun', { name: 'Synthetic activated account', display_name: 'Synthetic public name', password: 'SyntheticPassword123', password_confirmation: 'SyntheticPassword123', 'consents.program_terms': true, ['agreements.' + ids.agreement]: true });
+    await fillSubmit('Aktifkan akun', { name: 'Synthetic activated account', password: 'SyntheticPassword123', password_confirmation: 'SyntheticPassword123', 'consents.program_terms': true, ['agreements.' + ids.agreement]: true });
     await waitFor('document.querySelector(".auth-form")'); assert.ok(phase.activated);
     assert.deepEqual(errors, []);
     writeFileSync(path.join(out, 'browser-report.json'), JSON.stringify({ result: 'PASS', fixtureOnly: true, views, requests, consoleErrors: errors }, null, 2));

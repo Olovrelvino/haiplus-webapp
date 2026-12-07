@@ -297,7 +297,7 @@ class HaiMvpApiTest extends TestCase
         $this->postJson($url, $payload)->assertForbidden();
     }
 
-    public function test_leaderboard_uses_configured_period_and_excludes_unapproved_disclosures_and_ineligible_events(): void
+    public function test_leaderboard_uses_account_names_without_opt_in_and_excludes_deleted_accounts_and_ineligible_events(): void
     {
         config(['hai.leaderboard' => ['week_start' => null, 'tie_rule' => null, 'limit' => null]]);
         $program = $this->program();
@@ -305,7 +305,7 @@ class HaiMvpApiTest extends TestCase
         $second = $this->member($program);
         $hidden = $this->member($program);
         $otherProgram = $this->member();
-        $url = "/api/member/programs/{$first->public_id}/leaderboard?period=weekly";
+        $url = "/api/member/programs/{$first->public_id}/leaderboard";
         $this->withConsents($first);
         $this->getJson($url)->assertServiceUnavailable();
 
@@ -314,14 +314,8 @@ class HaiMvpApiTest extends TestCase
             'hai.leaderboard' => ['week_start' => 'monday', 'tie_rule' => 'earliest_credit', 'limit' => 25],
         ]);
 
-        foreach ([$first, $second, $hidden, $otherProgram] as $membership) {
-            $membership->user->forceFill(['display_name' => "Member {$membership->id}"])->save();
-
-            if ($membership !== $hidden) {
-                $this->actingAs($membership->user);
-                $this->accept('leaderboard_display', 'display-test-1');
-            }
-        }
+        $first->user->forceFill(['display_name' => 'Legacy public name'])->save();
+        $hidden->user->forceFill(['status' => 'deleted', 'deleted_at' => now()])->save();
 
         foreach ([
             [$first, 7, 'daily_checkin', '2026-11-25', '2026-11-25 04:00:00', true],
@@ -331,6 +325,10 @@ class HaiMvpApiTest extends TestCase
             [$first, 100, 'weight_changed', '2026-11-25', '2026-11-25 04:00:00', true],
             [$first, 100, 'daily_checkin', '2026-11-25', '2026-11-25 04:00:00', false],
             [$first, 100, 'mission_approved', '2026-11-15', '2026-11-15 04:00:00', true],
+            [$first, 20, 'instagram_reels', '2026-11-16', '2026-11-16 04:00:00', true],
+            [$first, 30, 'tiktok', '2026-11-17', '2026-11-17 04:00:00', true],
+            [$first, 999, 'daily_checkin', '2026-10-31', '2026-10-31 04:00:00', true],
+            [$first, 999, 'daily_checkin', '2027-01-30', '2027-01-30 04:00:00', true],
             [$hidden, 100, 'daily_checkin', '2026-11-25', '2026-11-25 04:00:00', true],
             [$otherProgram, 100, 'daily_checkin', '2026-11-25', '2026-11-25 04:00:00', true],
         ] as $index => [$membership, $points, $event, $date, $created, $eligible]) {
@@ -342,15 +340,18 @@ class HaiMvpApiTest extends TestCase
         }
 
         $this->actingAs($first->user)->getJson($url)->assertOk()->assertJsonCount(2, 'data')
-            ->assertJsonPath('starts_on', '2026-11-23')
-            ->assertJsonPath('data.0.display_name', $first->user->display_name)->assertJsonPath('data.0.points', 7)
+            ->assertJsonPath('period', 'lifecycle')->assertJsonPath('starts_on', '2026-11-01')->assertJsonPath('ends_on', '2027-01-29')
+            ->assertJsonPath('data.0.display_name', $first->user->name)->assertJsonPath('data.0.points', 157)
             ->assertJsonPath('data.1.rank', 2)->assertJsonMissingPath('data.0.id');
+        $this->patchJson('/api/member/profile', ['name' => 'Nama akun terbaru'])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.display_name', 'Nama akun terbaru')
+            ->assertJsonPath('self.display_name', 'Nama akun terbaru')->assertJsonPath('data.0.points', 157);
         $programPublicId = $this->publicId('programs', $program);
         $this->actingAs($this->admin())->getJson("/api/admin/programs/{$programPublicId}/leaderboard?period=monthly")->assertOk()
-            ->assertJsonPath('data.0.points', 107);
+            ->assertJsonPath('period', 'lifecycle')->assertJsonPath('data.0.points', 157);
 
-        $this->actingAs($second->user)->deleteJson('/api/member/consents/leaderboard_display')->assertNoContent();
-        $this->actingAs($first->user)->getJson($url)->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($second->user)->deleteJson('/api/member/consents/leaderboard_display')->assertNotFound();
+        $this->actingAs($first->user)->getJson($url)->assertOk()->assertJsonCount(2, 'data');
     }
 
     private function accept(string $type, string $version): void

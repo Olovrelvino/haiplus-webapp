@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\ProgramMember;
 use App\Models\User;
-use App\Support\MemberConsent;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,18 +27,16 @@ class LeaderboardController extends Controller
 
     private function show(Request $request, Program $program, ?ProgramMember $member = null): JsonResponse
     {
-        $data = $request->validate(['period' => ['required', 'in:weekly,monthly']]);
-        $policy = MemberConsent::policy('leaderboard_display');
         $settings = config('hai.leaderboard');
-        $limit = filter_var($settings['limit'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        abort_unless($limit && in_array($settings['week_start'], ['monday', 'sunday'], true)
-            && in_array($settings['tie_rule'], ['shared_rank', 'earliest_credit'], true), 503,
+        $configuredLimit = filter_var($settings['limit'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_unless($configuredLimit && in_array($settings['tie_rule'], ['shared_rank', 'earliest_credit'], true), 503,
             'The leaderboard policy is unavailable.');
+        $limit = $member === null ? $configuredLimit : 50;
+        $page = $member === null ? 1 : (int) ($request->validate([
+            'page' => ['sometimes', 'integer', 'between:1,5'],
+        ])['page'] ?? 1);
 
         $today = CarbonImmutable::today($program->timezone);
-        $weekly = $data['period'] === 'weekly';
-        $start = $weekly ? $today->startOfWeek($settings['week_start'] === 'monday' ? CarbonImmutable::MONDAY : CarbonImmutable::SUNDAY) : $today->startOfMonth();
-        $end = $weekly ? $start->addDays(6) : $start->endOfMonth();
 
         $scores = DB::table('point_transactions as points')
             ->join('program_members as pm', 'pm.id', '=', 'points.program_member_id')
@@ -47,20 +44,16 @@ class LeaderboardController extends Controller
             ->where('pm.program_id', $program->id)->where('u.role', User::MEMBER)->where('u.status', 'active')
             ->whereIn('pm.status', ['active', 'completed'])
             ->whereIn('points.event_type', ['onboarding', 'daily_checkin', 'mission_approved', 'weekly_reflection',
-                'healthy_habit_challenge', 'instagram_story', 'instagram_reels_tiktok', 'content_insights', 'participation_reversal'])
+                'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'instagram_reels_tiktok', 'content_insights', 'participation_reversal'])
             ->where('points.ranking_eligible', true)
-            ->whereBetween('points.ranking_date', [$start->toDateString(), $today->toDateString()])
+            ->where('points.ranking_date', '<=', $today->toDateString())
             ->whereColumn('points.ranking_date', '>=', 'pm.start_date')
             ->whereColumn('points.ranking_date', '<=', 'pm.end_date')
-            ->select(['pm.id', 'u.display_name'])->selectRaw('SUM(points.points_delta) as score, MAX(CASE WHEN points.points_delta > 0 THEN points.created_at END) as reached_at')
-            ->groupBy('pm.id', 'u.display_name')->havingRaw('SUM(points.points_delta) > 0');
-        $ranking = (clone $scores)->whereNotNull('u.display_name')->where('u.display_name', '<>', '')
-            ->whereExists(function ($consents) use ($policy): void {
-                $consents->selectRaw('1')->from('user_consents')->whereColumn('user_id', 'u.id')
-                    ->where('consent_type', 'leaderboard_display')->where('policy_version', $policy['version'])
-                    ->whereNull('withdrawn_at');
-            });
-        $total = DB::query()->fromSub(clone $ranking, 'ranking')->count();
+            ->select(['pm.id', 'u.name as display_name'])->selectRaw('SUM(points.points_delta) as score, MAX(CASE WHEN points.points_delta > 0 THEN points.created_at END) as reached_at, MIN(pm.start_date) as starts_on, MAX(pm.end_date) as ends_on')
+            ->groupBy('pm.id', 'u.name')->havingRaw('SUM(points.points_delta) > 0');
+        $ranking = clone $scores;
+        $summary = DB::query()->fromSub(clone $ranking, 'ranking')
+            ->selectRaw('COUNT(*) as total, MIN(starts_on) as starts_on, MAX(ends_on) as ends_on')->first();
         $leaders = (clone $ranking)->orderByDesc('score')
             ->when($settings['tie_rule'] === 'earliest_credit', fn ($query) => $query->orderBy('reached_at'))
             ->orderBy('pm.id')->limit($limit)->get();
@@ -80,6 +73,10 @@ class LeaderboardController extends Controller
             $lastReachedAt = $result->reached_at;
         }
 
+        if ($member !== null) {
+            $results = array_slice($results, ($page - 1) * 10, 10);
+        }
+
         $self = null;
         if ($member !== null) {
             $own = (clone $scores)->where('pm.id', $member->id)->first();
@@ -95,18 +92,23 @@ class LeaderboardController extends Controller
                 $rank = $ahead + 1;
             }
             $self = ['rank' => $rank, 'points' => (int) ($own->score ?? 0),
-                'display_name' => $request->user()->display_name,
-                'display_enabled' => MemberConsent::accepted($request->user(), 'leaderboard_display', $policy['version'])];
+                'display_name' => $request->user()->name,
+                'display_enabled' => $request->user()->status === 'active'];
         }
 
         return response()->json([
             'data' => $results,
-            'period' => $data['period'],
-            'starts_on' => $start->toDateString(),
-            'ends_on' => $end->toDateString(),
+            'period' => 'lifecycle',
+            'starts_on' => $member?->start_date ?? $summary->starts_on,
+            'ends_on' => $member?->end_date ?? $summary->ends_on,
             'timezone' => $program->timezone,
-            'total' => $total,
+            'total' => (int) $summary->total,
             'limit' => $limit,
+            ...($member !== null ? [
+                'current_page' => $page,
+                'per_page' => 10,
+                'last_page' => max(1, (int) ceil(min((int) $summary->total, $limit) / 10)),
+            ] : []),
             'self' => $self,
         ], 200, ['Cache-Control' => 'no-store']);
     }

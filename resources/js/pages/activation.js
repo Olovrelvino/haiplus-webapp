@@ -29,13 +29,12 @@ export function activationPage(api, token, signal) {
     }, ({ policies, agreements }) => {
         const fields = [
             inputField('name', 'Nama lengkap', { maxlength: 255, autocomplete: 'name' }),
-            inputField('display_name', 'Nama tampilan leaderboard (opsional)', { required: false, maxlength: 255 }),
             inputField('password', 'Password baru', { type: 'password', minlength: 8, maxlength: 72, autocomplete: 'new-password', help: passwordHint }),
             inputField('password_confirmation', 'Ulangi password', { type: 'password', maxlength: 72, autocomplete: 'new-password' }),
         ];
-        bindPasswordValidation(fields[2], fields[3]);
-        const consents = Object.entries(policies).filter(([type]) => ['program_terms', 'progress_data', 'leaderboard_display'].includes(type)).map(([type, policy]) => {
-            const label = { program_terms: 'Saya menyetujui ketentuan program', progress_data: 'Saya menyetujui pemrosesan tracker pribadi (opsional)', leaderboard_display: 'Tampilkan nama publik saya di leaderboard (opsional)' }[type];
+        bindPasswordValidation(fields[1], fields[2]);
+        const consents = Object.entries(policies).filter(([type]) => ['program_terms', 'progress_data'].includes(type)).map(([type, policy]) => {
+            const label = { program_terms: 'Saya menyetujui ketentuan program', progress_data: 'Saya menyetujui pemrosesan tracker pribadi (opsional)' }[type];
             const field = checkField(`consents.${type}`, `${label} · versi ${policy.version}`, { required: type === 'program_terms' });
             field.node.append(externalLink('Baca kebijakan', policy.url));
             return field;
@@ -49,7 +48,7 @@ export function activationPage(api, token, signal) {
             body: (values) => {
                 const error = passwordError(values.password, values.password_confirmation);
                 if (error) throw new Error(error);
-                return { name: values.name, display_name: values.display_name || null, password: values.password, password_confirmation: values.password_confirmation,
+                return { name: values.name, password: values.password, password_confirmation: values.password_confirmation,
                     consents: Object.fromEntries(consents.filter(({ name }) => values[name]).map(({ name }) => { const type = name.slice(9); return [type, policies[type].version]; })),
                     agreements: Object.fromEntries(agreementFields.map(({ name }) => { const id = name.slice(11); return [id, agreements.find((agreement) => agreement.id === id).document_version]; })),
                 };
@@ -58,6 +57,6 @@ export function activationPage(api, token, signal) {
         });
     }, signal);
     return authLayout(el('main', { id: 'main-content', tabindex: '-1', class: 'page-content' }, brand(true), el('h1', {}, 'Aktivasi akun'),
-        el('p', {}, 'Lengkapi akun undangan Anda. Persetujuan tracker dan tampilan leaderboard dapat dipilih secara terpisah.'), content,
+        el('p', {}, 'Lengkapi akun undangan Anda. Persetujuan tracker pribadi bersifat opsional. Nama akun digunakan pada leaderboard program.'), content,
         el('a', { class: 'button button--secondary', href: '/login' }, 'Kembali ke halaman masuk')));
 }

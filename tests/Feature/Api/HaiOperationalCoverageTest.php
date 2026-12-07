@@ -8,6 +8,22 @@ use Illuminate\Support\Str;
 
 class HaiOperationalCoverageTest extends HaiApiTestCase
 {
+    public function test_member_identity_is_read_only_for_admin_including_direct_api_requests(): void
+    {
+        $member = $this->member();
+        $member->user->forceFill(['phone' => '+6281234567890', 'phone_e164' => '+6281234567890', 'gender' => 'female'])->save();
+        $identity = $member->user->only(['name', 'phone', 'phone_e164', 'gender', 'auth_version']);
+        $route = '/api/admin/member-accounts/'.$member->user->public_id;
+        $this->patchJson($route, ['gender' => 'male'])->assertUnauthorized();
+        $this->actingAs($this->admin())->getJson('/api/admin/program-members')->assertOk()
+            ->assertJsonPath('data.0.user.gender', 'female');
+        foreach (['name' => 'Changed', 'phone' => '081234567891', 'gender' => 'male'] as $field => $value) {
+            $this->patchJson($route, [$field => $value])->assertForbidden();
+        }
+        $this->assertSame($identity, $member->user->fresh()->only(array_keys($identity)));
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'member_account.updated']);
+    }
+
     public function test_retired_account_intake_cannot_create_accounts_as_guest_member_or_ops(): void
     {
         $route = '/api/admin/member-accounts';
@@ -209,12 +225,12 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
         $csv = array_map(static fn ($line) => str_getcsv($line, escape: ''), preg_split('/\r?\n/', trim($body)));
         $this->assertCount(502, $csv);
         $this->assertCount(501, array_unique(array_column(array_slice($csv, 1), 0)));
-        $this->assertSame([$owner->public_id, 'active', '2026-11-01', '2027-01-29', '1', '1', '1', '19'], $csv[1]);
+        $this->assertSame([$owner->public_id, 'active', '2026-11-01', '2027-01-29', '1', '1', '1', '19', $owner->user->name, ''], $csv[1]);
         $this->assertSame($last->public_id, $csv[501][0]);
         $this->assertNotContains($foreign->public_id, array_column($csv, 0));
     }
 
-    public function test_weekly_admin_and_monthly_member_ranking_apply_shared_ties_sunday_and_scope(): void
+    public function test_lifecycle_admin_and_member_ranking_apply_shared_ties_and_scope(): void
     {
         config(['hai.leaderboard' => ['limit' => 10, 'week_start' => 'sunday', 'tie_rule' => 'shared_rank']]);
         $owner = $this->member();
@@ -235,23 +251,21 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
 
         $this->getJson("$admin?period=weekly")->assertUnauthorized();
         $this->actingAs($owner->user)->getJson("$admin?period=weekly")->assertForbidden();
-        $this->getJson($member)->assertUnprocessable()->assertJsonValidationErrors('period');
+        $this->getJson($member)->assertOk()->assertJsonPath('period', 'lifecycle');
         $foreignMember = "/api/member/programs/{$foreign->public_id}/leaderboard";
         $this->getJson("$foreignMember?period=monthly")->assertNotFound();
-        $this->getJson("$member?period=monthly")->assertOk()->assertExactJson([
-            'period' => 'monthly', 'starts_on' => '2026-11-01', 'ends_on' => '2026-11-30', 'data' => [
-                ['rank' => 1, 'display_name' => 'One', 'points' => 15], ['rank' => 2, 'display_name' => 'Two', 'points' => 10],
-            ],
-        ]);
-        $weekly = $this->getJson("$member?period=weekly")->assertOk()->json();
+        $lifecycle = $this->getJson("$member?period=monthly")->assertOk()
+            ->assertJsonPath('period', 'lifecycle')->assertJsonPath('starts_on', '2026-11-01')->assertJsonPath('ends_on', '2027-01-29')
+            ->assertJsonPath('data.0.display_name', $owner->user->name)->assertJsonPath('data.0.points', 15)
+            ->assertJsonPath('data.0.rank', 1)->assertJsonPath('data.1.points', 10)->assertJsonPath('data.1.rank', 2)->json();
+        $this->getJson("$member?period=weekly")->assertOk()->assertExactJson($lifecycle);
         $this->actingAs($this->admin())->getJson("$member?period=monthly")->assertForbidden();
-        $this->getJson("$admin?period=daily")->assertUnprocessable()->assertJsonValidationErrors('period');
-        $this->getJson("$admin?period=weekly")->assertOk()->assertExactJson($weekly);
-        $this->assertEquals([
-            'period' => 'weekly', 'starts_on' => '2026-11-22', 'ends_on' => '2026-11-28', 'data' => [
-                ['rank' => 1, 'display_name' => 'One', 'points' => 10], ['rank' => 1, 'display_name' => 'Two', 'points' => 10],
-            ],
-        ], $weekly);
+        $adminData = $this->getJson($admin)->assertOk()->assertJsonPath('period', 'lifecycle')->json('data');
+        $this->assertSame(array_column($lifecycle['data'], 'points'), array_column($adminData, 'points'));
+        $this->assertSame(array_column($lifecycle['data'], 'display_name'), array_column($adminData, 'display_name'));
+        $this->credit($peer->id, 5, '2026-11-21');
+        $this->getJson($admin)->assertOk()->assertJsonPath('data.0.points', 15)->assertJsonPath('data.1.points', 15)
+            ->assertJsonPath('data.0.rank', 1)->assertJsonPath('data.1.rank', 1);
     }
 
     private function credit(int $membershipId, int $points, string $date = '2026-11-28'): object

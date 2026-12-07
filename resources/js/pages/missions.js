@@ -18,7 +18,10 @@ function submissionReview({ api, path, signal, data, refresh, timezone, onReview
         const open = externalLink(icon('external-link'), url);
         open.setAttribute('aria-label', 'Buka link konten di tab baru');
         open.setAttribute('title', 'Buka link konten');
-        return el('div', { class: 'review-content-link' }, icon('link'), el('span', { title: url }, url), open);
+        const link = externalLink(url, url);
+        link.className = 'review-content-url';
+        return el('div', { class: 'review-content-link' }, icon('link'),
+            el('div', { class: 'review-content-link-scroll', tabindex: '0', role: 'region', 'aria-label': 'Link konten, geser horizontal untuk membaca URL lengkap' }, link), open);
     };
     const evidence = (version) => el('div', { class: 'review-version-evidence' },
         version.content_url ? contentLink(version.content_url) : null,
@@ -188,7 +191,7 @@ export function memberMissions(context) {
             const approved = result.data.filter(mission => mission.status === 'approved').length;
             const filter = params.get('status') ?? '';
             return [el('section', {class:'mission-summary'}, el('strong',{}, `${number(approved)} dari ${number(result.data.length)} misi disetujui`), el('p',{}, 'Pada halaman ini · poin diberikan setelah approval'), el('progress',{max:Math.max(1,result.data.length),value:approved,'aria-label':'Misi disetujui pada halaman ini'})),
-                el('nav',{class:'mission-filters','aria-label':'Filter status pada halaman ini'}, [['','Semua'],['to_do','To Do'],['submitted','Submitted'],['revision','Revision'],['approved','Approved']].map(([value,label]) => {
+                el('nav',{class:'mission-filters','aria-label':'Filter status pada halaman ini'}, [['','Semua'],['to_do','To Do'],['submitted','Submitted'],['rejected','Rejected'],['approved','Approved']].map(([value,label]) => {
                     const link = hashLink([label, el('span',{},number(result.data.filter(mission => !value || mission.status === value).length))], '/member/missions', {...Object.fromEntries(params),status:value});
                     if (filter === value) link.setAttribute('aria-current','page'); return link;
                 })), filter && !result.data.some(mission => mission.status === filter) ? empty('Tidak ada misi dengan status ini pada halaman pilihan.') : null];

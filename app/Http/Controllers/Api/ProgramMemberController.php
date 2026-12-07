@@ -6,10 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\ProgramMember;
 use App\Models\User;
-use App\Support\AccountActivation;
 use App\Support\AuditLog;
 use App\Support\AutomaticMissionAssignment;
-use App\Support\IndonesianPhone;
 use App\Support\PublicId;
 use App\Support\SelfRegistration;
 use Carbon\CarbonImmutable;
@@ -17,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -80,31 +79,7 @@ class ProgramMemberController extends Controller
 
     public function updateAccount(Request $request, string $account): JsonResponse
     {
-        abort_if(array_diff(array_keys($request->all()), ['name', 'phone', 'reason']), 422);
-        $data = $request->validate(['name' => ['required', 'string', 'max:255'],
-            'phone' => ['sometimes', 'required', 'string', 'max:32'], 'reason' => ['sometimes', 'required', 'string', 'max:1000']]);
-
-        return DB::transaction(function () use ($request, $account, $data): JsonResponse {
-            $user = User::query()->where('role', User::MEMBER)->where('public_id', $account)->lockForUpdate()->firstOrFail();
-            $before = $user->only(['name', 'phone']);
-            if (isset($data['phone'])) {
-                $phone = IndonesianPhone::normalize($data['phone']);
-                if (User::query()->where('phone_e164', $phone)->where('id', '<>', $user->id)->exists()) {
-                    throw ValidationException::withMessages(['phone' => ['Nomor HP sudah digunakan.']]);
-                }
-                if ($phone !== $user->phone_e164) {
-                    $user->forceFill(['phone' => $phone, 'phone_e164' => $phone, 'phone_verified_at' => null,
-                        'auth_version' => $user->auth_version + 1]);
-                    AccountActivation::revoke($user->id);
-                }
-            }
-            $user->forceFill(['name' => $data['name']])->save();
-            AuditLog::record($request->user()->id, 'member_account.updated', 'user', $user->id,
-                $data['reason'] ?? 'Admin memperbarui nama atau nomor HP Member KOL.', $before, $user->only(['name', 'phone']));
-
-            return response()->json(['data' => ['id' => $user->public_id, 'name' => $user->name, 'phone' => $user->phone_e164 ?? $user->phone]],
-                200, ['Cache-Control' => 'no-store']);
-        }, 3);
+        abort(403, 'Informasi identitas hanya dapat diubah oleh pemilik akun.');
     }
 
     public function programs(): JsonResponse
@@ -178,8 +153,8 @@ class ProgramMemberController extends Controller
     public function accounts(): JsonResponse
     {
         return response()->json(User::query()->where('role', User::MEMBER)->orderByDesc('id')
-            ->select(['public_id', 'name', 'status'])->simplePaginate(25)
-            ->through(fn (User $user) => ['id' => $user->public_id] + $user->only(['name', 'status'])),
+            ->select(['public_id', 'name', 'status', 'deleted_at'])->simplePaginate(25)
+            ->through(fn (User $user) => ['id' => $user->public_id] + $user->only(['name', 'status', 'deleted_at'])),
             200, ['Cache-Control' => 'no-store']);
     }
 
@@ -194,6 +169,7 @@ class ProgramMemberController extends Controller
 
         $member = DB::transaction(function () use ($request, $data): ProgramMember {
             $user = User::query()->where('role', User::MEMBER)->where('public_id', $data['user_id'])->lockForUpdate()->firstOrFail();
+            abort_if($user->status === 'deleted', 409);
             $program = Program::query()->where('public_id', $data['program_id'])->firstOrFail();
             $days = CarbonImmutable::parse($data['start_date'], 'UTC')->diffInDays(CarbonImmutable::parse($data['end_date'], 'UTC')) + 1;
 
@@ -226,22 +202,35 @@ class ProgramMemberController extends Controller
         ] + $member->only(['status', 'start_date', 'end_date'])], 201);
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $filters = $request->validate(['status' => ['sometimes', 'in:active,suspended,deleted']]);
+        $userColumns = ['id', 'public_id', 'name', 'phone', 'phone_e164', 'instagram_handle', 'tiktok_handle', 'deleted_at'];
+        if (Schema::hasColumn('users', 'gender')) {
+            $userColumns[] = 'gender';
+        }
         $members = ProgramMember::query()
             ->select(['id', 'public_id', 'user_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at', 'self_registered_at'])
-            ->forKol()->with(['user:id,public_id,name,phone,phone_e164,instagram_handle,tiktok_handle', 'program:id,public_id,name,timezone'])
-            ->orderBy('id')->simplePaginate(25);
-        $progress = \App\Support\MemberProgress::forMembers($members->getCollection());
+            ->forKol()->with(['user' => fn ($query) => $query->select($userColumns), 'program:id,public_id,name,timezone'])
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status));
+        if (! isset($filters['status']) || $filters['status'] === 'deleted') {
+            $members->unionAll(DB::table('users')->where('role', User::MEMBER)->where('status', 'deleted')
+                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('program_members')->whereColumn('user_id', 'users.id'))
+                ->selectRaw("NULL as id, public_id, id as user_id, NULL as program_id, status, NULL as start_date, NULL as end_date, NULL as joined_at, NULL as self_registered_at"));
+        }
+        $members = $members->orderBy('id')->orderBy('public_id')->simplePaginate(25)->withQueryString();
+        $progress = \App\Support\MemberProgress::forMembers($members->getCollection()->filter(fn ($member) => $member->program_id !== null));
         $members->through(fn (ProgramMember $member) => [
                 'id' => $member->public_id,
                 'user_id' => $member->user->public_id,
-                'program_id' => $member->program->public_id,
+                'program_id' => $member->program?->public_id,
                 'self_registered' => $member->self_registered_at !== null,
+                'deleted_at' => $member->user->deleted_at,
                 'user' => ['id' => $member->user->public_id, 'name' => $member->user->name,
                     'phone' => $member->user->phone_e164 ?? $member->user->phone,
+                    'gender' => $member->user->gender,
                     'instagram_handle' => $member->user->instagram_handle, 'tiktok_handle' => $member->user->tiktok_handle],
-                'program' => ['id' => $member->program->public_id] + $member->program->only(['name', 'timezone']),
+                'program' => $member->program ? ['id' => $member->program->public_id] + $member->program->only(['name', 'timezone']) : null,
                 'progress' => $progress->get($member->public_id),
             ] + $member->only(['status', 'start_date', 'end_date']));
 

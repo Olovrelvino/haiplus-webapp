@@ -49,6 +49,7 @@ class PointWalletController extends Controller
         return DB::transaction(function () use ($request, $programMember, $data): JsonResponse {
             $member = ProgramMember::query()->forKol()->where('public_id', $programMember)->lockForUpdate()->firstOrFail();
             $key = "manual-adjustment:{$member->id}:{$data['idempotency_key']}";
+            abort_if($member->status === 'deleted', 409);
             $delta = (int) $data['points_delta'];
             $ledger = DB::table('point_transactions')->where('program_member_id', $member->id);
             $previous = (clone $ledger)->where('idempotency_key', $key)->first(['id', 'public_id', 'points_delta']);

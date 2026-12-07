@@ -196,7 +196,7 @@ try {
     await clickText('Keluar'); await waitFor('document.querySelector(".auth-form")');
     await fill('Masuk', { email: 'ops-e2e@example.test', password: 'SyntheticPassword123' });
     await waitFor('document.querySelector(".admin-shell")');
-    for (const route of ['/admin/dashboard', '/admin/members', '/admin/missions', '/admin/submissions', '/admin/participation', '/admin/points', '/admin/reports', '/admin/profile']) {
+    for (const route of ['/admin/dashboard', '/admin/members', '/admin/missions', '/admin/submissions', '/admin/points', '/admin/reports', '/admin/profile']) {
         await navigate(route); await waitFor('!document.querySelector("[aria-busy=true]")');
         assert.equal(await evaluate('document.querySelectorAll("main .data-state--error").length'), 0, `Error panel on ${route}`);
     }

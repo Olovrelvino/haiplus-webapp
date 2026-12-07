@@ -191,8 +191,9 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->deleteJson($base.'/photos/'.$photo)->assertNotFound();
         $this->actingAs($this->admin())->getJson($base.'/privacy-requests')->assertForbidden();
         $this->actingAs($member->user)->deleteJson($base.'/weights/'.$weight)->assertNoContent();
-        $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-one'])->assertCreated();
-        $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-one'])->assertOk();
+        $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-one'])->assertUnprocessable();
+        $this->insert('privacy_requests', ['program_member_id' => $member->id, 'type' => 'delete_tracker',
+            'idempotency_key' => 'legacy-delete-one', 'status' => 'pending', 'created_at' => now()]);
         $this->artisan('hai:maintenance')->assertSuccessful();
         $this->assertDatabaseEmpty('progress_photos');
         $this->assertDatabaseEmpty('private_file_deletions');
@@ -390,13 +391,14 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->submitClaim($member, $reward, 'after-expiry');
     }
 
-    public function test_account_intake_edit_invalidates_previous_invitation_and_completion_enforces_program_end(): void
+    public function test_admin_cannot_edit_member_identity_and_completion_enforces_program_end(): void
     {
-        [$member, $token] = $this->invitation();
+        [$member] = $this->invitation();
+        $identity = $member->user->only(['name', 'phone_e164', 'gender', 'auth_version']);
         $this->actingAs($this->admin())->patchJson('/api/admin/member-accounts/'.$member->user->public_id, [
-            'name' => 'Corrected name', 'phone' => '081234567891', 'reason' => 'Intake correction'])->assertOk();
-        $this->assertSame('+6281234567891', $member->user->fresh()->phone_e164);
-        $this->postJson('/api/activation/session', ['invitation_token' => $token])->assertForbidden();
+            'name' => 'Corrected name', 'phone' => '081234567891', 'gender' => 'female', 'reason' => 'Intake correction'])->assertForbidden();
+        $this->assertSame($identity, $member->user->fresh()->only(array_keys($identity)));
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'member_account.updated']);
         $active = $this->member();
         $this->postJson('/api/admin/program-members/'.$active->public_id.'/transitions', ['status' => 'completed', 'reason' => 'Too early'])->assertConflict();
         $this->travelTo(Carbon::parse('2027-01-29 12:00:00', 'UTC'));

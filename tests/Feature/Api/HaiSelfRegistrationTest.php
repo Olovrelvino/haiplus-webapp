@@ -293,7 +293,9 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
         $this->deleteJson('/api/member/consents/progress_data')->assertNoContent();
         $export = json_decode($this->get($base.'/privacy-requests/'.$privacy.'/export')->assertOk()->streamedContent(), true);
         $this->assertSame('63.25', $export['initial_measurements']['initial_weight_kg']);
-        $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-initial'])->assertCreated();
+        $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-initial'])->assertUnprocessable();
+        $this->insert('privacy_requests', ['program_member_id' => $member->id, 'type' => 'delete_tracker',
+            'idempotency_key' => 'legacy-delete-initial', 'status' => 'pending', 'created_at' => now()]);
         $this->artisan('hai:maintenance')->assertSuccessful();
         $this->assertNull($member->fresh()->initial_weight_kg);
         $this->assertNull($member->fresh()->initial_height_cm);
@@ -333,7 +335,7 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
         DB::table('point_transactions')->insert(['program_member_id' => $member->id, 'event_type' => 'daily_checkin', 'points_delta' => 10,
             'ranking_eligible' => true, 'ranking_date' => now('Asia/Jakarta')->toDateString(), 'idempotency_key' => 'test-ranking', 'created_at' => now()]);
         $response = $this->getJson('/api/admin/programs/'.$member->program->public_id.'/leaderboard?period=weekly')->assertOk()
-            ->assertJsonPath('data.0.display_name', 'Public display');
+            ->assertJsonPath('data.0.display_name', $member->user->name);
         $this->assertSame(['rank', 'display_name', 'points'], array_keys($response->json('data.0')));
         $this->assertStringNotContainsString('63.25', $response->getContent());
         $this->assertStringNotContainsString('167.50', $response->getContent());

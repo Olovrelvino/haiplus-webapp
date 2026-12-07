@@ -84,6 +84,7 @@ class HaiMemberCoverageTest extends HaiApiTestCase
         $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'female')->assertJsonPath('data.name', 'Updated Member');
         $this->patchJson($route, ['phone' => '6281234567890', 'gender' => 'male'])->assertOk()
             ->assertJsonPath('data.gender', 'male');
+        $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'male');
         $this->assertSame($version + 1, $user->fresh()->auth_version);
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $user->id, 'entity_id' => $user->id,
             'action' => 'account.profile_updated']);
@@ -94,7 +95,7 @@ class HaiMemberCoverageTest extends HaiApiTestCase
         $member = $this->member();
         $peer = $this->member($member->program);
         $base = '/api/member/consents';
-        $display = "$base/leaderboard_display";
+        $display = "$base/progress_data";
         $payload = ['accepted' => true, 'version' => 'v1'];
 
         $this->deleteJson($display)->assertUnauthorized();
@@ -111,23 +112,26 @@ class HaiMemberCoverageTest extends HaiApiTestCase
         $this->postJson("$base/progress_data", $payload)->assertNoContent();
         $this->assertDatabaseHas('user_consents', ['user_id' => $member->user_id, 'consent_type' => 'progress_data',
             'policy_version' => 'v1', 'withdrawn_at' => null]);
-        $this->consent($peer, 'leaderboard_display');
+        $this->consent($peer, 'progress_data');
+        $this->postJson("$base/leaderboard_display", $payload)->assertNotFound();
+        $this->deleteJson("$base/leaderboard_display")->assertNotFound();
         $this->postJson($display, $payload)->assertNoContent();
         $this->deleteJson($display)->assertNoContent();
-        $where = ['user_id' => $member->user_id, 'consent_type' => 'leaderboard_display', 'policy_version' => 'v1'];
+        $where = ['user_id' => $member->user_id, 'consent_type' => 'progress_data', 'policy_version' => 'v1'];
         $withdrawn = DB::table('user_consents')->where($where)->value('withdrawn_at');
         $this->assertNotNull($withdrawn);
-        $this->getJson($base)->assertOk()->assertJsonFragment(['type' => 'leaderboard_display', 'accepted' => false]);
+        $this->getJson($base)->assertOk()->assertJsonFragment(['type' => 'progress_data', 'accepted' => false]);
         $this->travel(1)->minute();
         $this->deleteJson($display)->assertNoContent();
         $this->postJson($display, $payload)->assertNoContent();
         $this->postJson($display, $payload)->assertNoContent();
-        $this->getJson($base)->assertOk()->assertJsonFragment(['type' => 'leaderboard_display', 'accepted' => true]);
+        $this->getJson($base)->assertOk()->assertJsonFragment(['type' => 'progress_data', 'accepted' => true])
+            ->assertJsonMissing(['type' => 'leaderboard_display']);
         $this->assertDatabaseHas('user_consents', $where + ['withdrawn_at' => $withdrawn]);
         $this->assertDatabaseHas('user_consents', $where + ['withdrawn_at' => null]);
-        $this->assertDatabaseHas('user_consents', ['user_id' => $peer->user_id, 'consent_type' => 'leaderboard_display',
+        $this->assertDatabaseHas('user_consents', ['user_id' => $peer->user_id, 'consent_type' => 'progress_data',
             'policy_version' => 'v1', 'withdrawn_at' => null]);
-        $this->assertDatabaseCount('user_consents', 4);
+        $this->assertDatabaseCount('user_consents', 3);
     }
 
     public function test_program_history_lists_own_memberships_in_order_across_statuses(): void
