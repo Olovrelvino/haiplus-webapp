@@ -19,6 +19,27 @@ class HaiSecurityTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_security_headers_cover_web_api_errors_and_production_https(): void
+    {
+        $this->get('/')->assertOk()
+            ->assertHeader('Content-Security-Policy', "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'")
+            ->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Permissions-Policy', 'geolocation=(), microphone=(), payment=()')
+            ->assertHeaderMissing('Strict-Transport-Security');
+        $this->getJson('/api/me')->assertUnauthorized()
+            ->assertHeader('Content-Security-Policy')
+            ->assertHeader('X-Frame-Options', 'DENY');
+
+        config(['app.env' => 'production']);
+        $production = $this->get('https://localhost/')->assertOk();
+        $production
+            ->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+        $this->assertStringContainsString("script-src 'self'", $production->headers->get('Content-Security-Policy'));
+        $this->get('http://localhost/')->assertHeaderMissing('Strict-Transport-Security');
+    }
+
     public function test_routes_and_write_payloads_accept_only_public_v4_identifiers(): void
     {
         $admin = $this->operationalAdmin();
@@ -60,7 +81,7 @@ class HaiSecurityTest extends TestCase
         $rows = explode("\n", trim($csv));
         $row = str_getcsv($rows[1], escape: '');
         $this->assertSame($member->public_id, $row[0]);
-        $this->assertCount(8, $row);
+        $this->assertCount(10, $row);
     }
 
     public function test_valid_photos_and_signatures_still_require_role_ownership_and_the_correct_parent(): void

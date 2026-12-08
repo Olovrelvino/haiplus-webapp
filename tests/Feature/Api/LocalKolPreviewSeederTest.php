@@ -13,9 +13,9 @@ class LocalKolPreviewSeederTest extends HaiApiTestCase
     private function preview(): void
     {
         $previous = [];
-        foreach (['HAI_LOCAL_ADMIN_PASSWORD', 'HAI_LOCAL_KOL_PASSWORD'] as $name) {
+        foreach (['HAI_LOCAL_ADMIN_PASSWORD', 'HAI_LOCAL_KOL_PASSWORD', 'HAI_LOCAL_ADMIN_GENDER', 'HAI_LOCAL_KOL_GENDER'] as $name) {
             $previous[$name] = getenv($name);
-            putenv($name.'=SyntheticPreview123');
+            putenv($name.'='.(str_ends_with($name, '_GENDER') ? 'male' : 'SyntheticPreview123'));
         }
         try {
             $this->seed(LocalKolPreviewSeeder::class);

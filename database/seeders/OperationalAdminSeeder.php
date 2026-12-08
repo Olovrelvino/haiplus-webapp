@@ -52,6 +52,10 @@ class OperationalAdminSeeder extends Seeder
             if (! is_string($password) || strlen($password) < 12 || strlen($password) > 72) {
                 throw new RuntimeException('Set HAI_LOCAL_ADMIN_PASSWORD to a password between 12 and 72 bytes.');
             }
+            $gender = getenv('HAI_LOCAL_ADMIN_GENDER');
+            if (! in_array($gender, ['male', 'female'], true)) {
+                throw new RuntimeException('Set HAI_LOCAL_ADMIN_GENDER to male or female.');
+            }
 
             (new User)->forceFill([
                 'public_id' => (string) Str::uuid(),
@@ -60,6 +64,7 @@ class OperationalAdminSeeder extends Seeder
                 'password' => $password,
                 'role' => User::OPERATIONAL_ADMIN,
                 'status' => 'active',
+                'gender' => $gender,
             ])->save();
         });
     }

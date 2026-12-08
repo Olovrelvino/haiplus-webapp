@@ -16,7 +16,7 @@ export function phaseOneFixture() {
     let checked = false, activated = false, grant = false, agreementsAccepted = false;
     let weights = [{ id: ids.entry, measured_on: '2026-12-01', weight_kg: 60 }, { id: ids.agreement, measured_on: '2026-11-30', weight_kg: 61 }];
     let activities = [], photos = [], privacy = [];
-    let profile = { id: ids.user, name: membership.user.name, email: 'member@example.test', phone: '+628000000000', display_name: 'Synthetic public name', instagram_handle: '', tiktok_handle: '' };
+    let profile = { id: ids.user, name: membership.user.name, email: 'member@example.test', phone: '+628000000000', gender: 'male', display_name: 'Synthetic public name', instagram_handle: '', tiktok_handle: '' };
     const collection = (data, page = 1) => ({ data, current_page: Number(page), next_page_url: null, prev_page_url: null });
     const agreements = () => [{ id: ids.agreement, document_version: 'v1', status: agreementsAccepted ? 'accepted' : 'pending', sha256: '0'.repeat(64) }];
     const state = { pagination: false, lastMissionPage: null, failMemberHome: 0, failWeight: 0, failAdjustment: false, adjustmentKeys: [] };
@@ -35,7 +35,8 @@ export function phaseOneFixture() {
             if (path === '/activation/completion') { assert.equal(data.consents.program_terms, 'v1'); assert.equal(data.agreements[ids.agreement], 'v1'); assert.ok(!('invitation_token' in data)); activated = true; grant = false; return respond(null, 204); }
             if (path === '/member/consents') return respond({ data: policies });
             if (path.startsWith('/member/consents/')) { const policy = policies.find((policy) => path.endsWith(policy.type)); policy.accepted = req.method !== 'DELETE'; return respond(null, 204); }
-            if (path === '/member/profile') { if (req.method === 'PATCH') { assert.ok(!('phone' in data)); profile = { ...profile, ...data }; } return respond({ data: profile }); }
+            if (path === '/member/profile') { if (req.method === 'PATCH') { assert.ok(!('initial_weight_kg' in data || 'initial_height_cm' in data)); profile = { ...profile, ...data }; } return respond({ data: profile }); }
+            if (path.endsWith('/notifications')) return respond(collection([]));
             if (path === '/member/programs') return respond(collection([membership]));
             if (path === '/registration/context') return respond({ data: { program: program.name, start_date: '2026-11-01', end_date: '2027-01-29', policies: Object.fromEntries(policies.slice(0, 2).map((policy) => [policy.type, { version: policy.version, url: policy.url }])) } });
             if (path === '/admin/programs') { if (req.method === 'POST') return respond({ data: { ...program, ...data } }, 201); return respond(collection(state.multiplePrograms ? [program, { ...program, id: ids.mission, name: 'Second synthetic program' }] : [program])); }
@@ -56,7 +57,7 @@ export function phaseOneFixture() {
             }
             if (/^\/admin\/member-accounts\//.test(path)) { assert.ok(data.name && data.reason); return respond({ data: { id: ids.user, name: data.name } }); }
             if (/^\/admin\/program-members\/[^/]+$/.test(path) && req.method === 'PATCH') { assert.ok(data.start_date && data.end_date && data.reason); return respond({ data: { ...membership, ...data } }); }
-            if (/\/home$/.test(path)) { if (state.failMemberHome) return respond({}, state.failMemberHome); return respond({ data: { ...membership, timezone: program.timezone, today: '2026-12-02', day: 32, streak: checked ? 2 : 1, checkin_dates: checked ? ['2026-12-02', '2026-12-01'] : ['2026-12-01'], wallet_balance: checked ? 70 : 60, mission_reminders: [assignment], ...state.home } }); }
+            if (/\/home$/.test(path)) { if (state.failMemberHome) return respond({}, state.failMemberHome); const dates = state.home?.checkin_dates ?? (checked ? ['2026-12-02', '2026-12-01'] : ['2026-12-01']); return respond({ data: { ...membership, timezone: program.timezone, today: '2026-12-02', day: 32, streak: checked ? 2 : 1, checkin_dates: dates, checkin_progress: { completed: dates.length, total: 90, percentage: Math.round(dates.length / 90 * 1000) / 10 }, wallet_balance: checked ? 70 : 60, mission_reminders: [assignment], ...state.home } }); }
             if (/\/checkins$/.test(path)) { if (req.method === 'POST') { checked = true; return respond({ data: { id: ids.entry, checkin_date: '2026-12-02' } }, 201); } return respond(collection([{ id: ids.entry, checkin_date: '2026-12-02', checked_in_at: '2026-12-02 01:00:00', source: 'member' }])); }
             if (/\/wallet$/.test(path)) return respond({ balance: 60, transactions: collection([{ id: ids.entry, event_type: 'daily_checkin', points_delta: 10, ranking_eligible: true, created_at: '2026-12-02 01:00:00' }]) });
             if (/\/leaderboard$/.test(path)) return respond({ data: [{ rank: 1, display_name: profile.name, points: 10 }], period: 'lifecycle', starts_on: membership.start_date, ends_on: membership.end_date });

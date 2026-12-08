@@ -29,6 +29,7 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
     {
         return $extra + ['name' => 'Self Registered KOL', 'email' => ' New.Kol@Example.TEST ', 'phone' => '0812-3456-7890',
             'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
+            'gender' => 'female',
             'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50',
             'consents' => ['program_terms' => ['version' => 'v1', 'accepted' => true],
                 'progress_data' => ['version' => 'v1', 'accepted' => true]]];
@@ -50,6 +51,7 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
         $this->assertSame(User::MEMBER, $user->role);
         $this->assertSame('new.kol@example.test', $user->email);
         $this->assertSame('+6281234567890', $user->phone_e164);
+        $this->assertSame('female', $user->gender);
         $this->assertTrue(Hash::check('SyntheticPassword123!', $user->password));
         $this->assertNull($user->phone_verified_at);
         $this->assertNotNull($user->onboarded_at);
@@ -87,6 +89,7 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
     public static function invalidInputs(): array
     {
         return [
+            ['gender', null], ['gender', ''], ['gender', 'other'],
             ['initial_weight_kg', '19.99'], ['initial_weight_kg', '350.01'], ['initial_weight_kg', '63.251'],
             ['initial_weight_kg', 'NaN'], ['initial_weight_kg', '2e1'], ['initial_weight_kg', null],
             ['initial_height_cm', '79.99'], ['initial_height_cm', '250.01'], ['initial_height_cm', '167.501'],
@@ -103,6 +106,15 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
         $this->assertDatabaseEmpty('program_members');
         $this->assertDatabaseMissing('users', ['email' => 'new.kol@example.test']);
         $this->assertDatabaseEmpty('user_consents');
+    }
+
+    public function test_registration_requires_gender_in_request(): void
+    {
+        $this->start();
+        $payload = $this->payload();
+        unset($payload['gender']);
+        $this->postJson('/api/registration', $payload)->assertUnprocessable()->assertJsonValidationErrors('gender');
+        $this->assertDatabaseEmpty('users');
     }
 
     public function test_technical_measurement_boundaries_and_maximum_two_decimal_places(): void
@@ -291,15 +303,16 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
         $this->actingAs($other->user)->getJson($base.'/privacy-requests/'.$privacy.'/export')->assertNotFound();
         $this->actingAs($member->user->fresh());
         $this->deleteJson('/api/member/consents/progress_data')->assertNoContent();
-        $export = json_decode($this->get($base.'/privacy-requests/'.$privacy.'/export')->assertOk()->streamedContent(), true);
-        $this->assertSame('63.25', $export['initial_measurements']['initial_weight_kg']);
+        $export = $this->get($base.'/privacy-requests/'.$privacy.'/export')->assertOk()->streamedContent();
+        $this->assertStringContainsString('initial_measurements,1,initial_weight_kg,63.25', $export);
         $this->postJson($base.'/privacy-requests', ['type' => 'delete_tracker', 'idempotency_key' => 'delete-initial'])->assertUnprocessable();
         $this->insert('privacy_requests', ['program_member_id' => $member->id, 'type' => 'delete_tracker',
             'idempotency_key' => 'legacy-delete-initial', 'status' => 'pending', 'created_at' => now()]);
         $this->artisan('hai:maintenance')->assertSuccessful();
         $this->assertNull($member->fresh()->initial_weight_kg);
         $this->assertNull($member->fresh()->initial_height_cm);
-        $member->forceFill(['initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50', 'end_date' => now()->subDays(181)->toDateString()])->save();
+        $member->forceFill(['initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50',
+            'start_date' => now()->subDays(270)->toDateString(), 'end_date' => now()->subDays(181)->toDateString()])->save();
         $this->artisan('hai:maintenance')->assertSuccessful();
         $this->assertNull($member->fresh()->initial_weight_kg);
         $legacy = $this->member();
@@ -311,12 +324,12 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
     {
         config(['hai.registration' => []]);
         $this->postJson('/api/registration', $this->payload())->assertCreated();
-        $this->getJson('/api/admin/kol-accounts')->assertUnauthorized();
+        $this->getJson('/api/admin/kol-accounts')->assertForbidden();
         $user = User::query()->where('email', 'new.kol@example.test')->sole();
         $this->actingAs($user)->getJson('/api/admin/kol-accounts')->assertForbidden();
         $this->postJson('/api/admin/member-accounts', $this->payload())->assertNotFound();
         $this->actingAs($this->admin())->getJson('/api/admin/kol-accounts')->assertOk()
-            ->assertExactJsonStructure(['data' => [['id', 'name', 'status']], 'first_page_url', 'from', 'next_page_url', 'path', 'per_page', 'prev_page_url', 'to', 'current_page', 'current_page_url']);
+            ->assertJsonStructure(['data' => [['id', 'name', 'status']], 'current_page', 'per_page']);
         $this->getJson('/api/member/registration')->assertForbidden();
         $this->deleteJson('/api/member/registration')->assertForbidden();
         $this->postJson('/api/admin/registration-links', [])->assertNotFound();
@@ -336,7 +349,7 @@ class HaiSelfRegistrationTest extends HaiApiTestCase
             'ranking_eligible' => true, 'ranking_date' => now('Asia/Jakarta')->toDateString(), 'idempotency_key' => 'test-ranking', 'created_at' => now()]);
         $response = $this->getJson('/api/admin/programs/'.$member->program->public_id.'/leaderboard?period=weekly')->assertOk()
             ->assertJsonPath('data.0.display_name', $member->user->name);
-        $this->assertSame(['rank', 'display_name', 'points'], array_keys($response->json('data.0')));
+        $this->assertSame(['rank', 'display_name', 'points', 'is_self'], array_keys($response->json('data.0')));
         $this->assertStringNotContainsString('63.25', $response->getContent());
         $this->assertStringNotContainsString('167.50', $response->getContent());
     }

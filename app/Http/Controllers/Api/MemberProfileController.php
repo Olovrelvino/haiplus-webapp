@@ -31,9 +31,11 @@ class MemberProfileController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'display_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'required', 'string', 'max:32'],
-            'gender' => ['sometimes', 'nullable', 'string', 'in:male,female'],
+            'gender' => ['sometimes', 'required', 'string', 'in:male,female'],
             'instagram_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
             'tiktok_handle' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'initial_weight_kg' => ['missing'],
+            'initial_height_cm' => ['missing'],
         ], [
             'gender.string' => 'Pilih gender Male atau Female.',
             'gender.in' => 'Pilih gender Male atau Female.',

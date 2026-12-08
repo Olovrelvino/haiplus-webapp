@@ -67,8 +67,7 @@ abstract class HaiApiTestCase extends TestCase
 
     protected function png(): UploadedFile
     {
-        return UploadedFile::fake()->createWithContent('fixture.png',
-            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII='));
+        return UploadedFile::fake()->image('fixture.png', 1, 1);
     }
 
     protected function insert(string $table, array $attributes): object

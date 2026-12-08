@@ -19,7 +19,6 @@ use App\Support\RewardRedemption;
 use App\Support\SelfRegistration;
 use App\Support\VoucherLifecycle;
 use Illuminate\Database\QueryException;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -90,7 +89,7 @@ try {
         }
         if ($job['operation'] === 'completeActivation') {
             $request = Request::create('/api/activation/completion', 'POST', ['name' => 'Concurrent KOL',
-                'password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123',
+                'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
                 'consents' => ['program_terms' => 'mysql-v1']]);
             $request->setLaravelSession(app('session')->driver());
             $request->session()->put('account_grant', $job['arguments'][0]);
@@ -136,8 +135,7 @@ try {
     } catch (HttpExceptionInterface $exception) {
         echo json_encode(['status' => $exception->getStatusCode()], JSON_THROW_ON_ERROR);
     } catch (QueryException $exception) {
-        $status = $job['operation'] === 'register' && $exception instanceof UniqueConstraintViolationException ? 409 : 500;
-        echo json_encode(['status' => $status, 'sqlstate' => $exception->errorInfo[0] ?? null], JSON_THROW_ON_ERROR);
+        echo json_encode(['status' => 500, 'sqlstate' => $exception->errorInfo[0] ?? null], JSON_THROW_ON_ERROR);
     }
 } catch (Throwable $exception) {
     fwrite(STDERR, 'Isolated worker failed: '.$exception::class.PHP_EOL);

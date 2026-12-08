@@ -24,12 +24,13 @@ export function registrationPayload(values) {
     const error = passwordError(values.password, values.password_confirmation);
     if (error) throw new Error(error);
     if (!/^(?:0|62)8\d{7,11}$/.test(values.phone)) throw new Error('Isi nomor HP Indonesia yang valid, diawali 08 atau 628.');
+    if (!['male', 'female'].includes(values.gender)) throw new Error('Pilih gender Male atau Female.');
     for (const [key, label, min, max] of [['initial_weight_kg', 'Berat badan', 20, 350], ['initial_height_cm', 'Tinggi badan', 80, 250]]) {
         if (!/^\d+(?:\.\d{1,2})?$/.test(values[key]) || Number(values[key]) < min || Number(values[key]) > max) throw new Error(`${label} harus antara ${min} dan ${max}, maksimal dua desimal.`);
     }
     return {
         name: values.name.trim(), email: values.email.trim().toLowerCase(), phone: values.phone,
-        password: values.password, password_confirmation: values.password_confirmation,
+        password: values.password, password_confirmation: values.password_confirmation, gender: values.gender,
         initial_weight_kg: values.initial_weight_kg, initial_height_cm: values.initial_height_cm,
     };
 }
@@ -49,6 +50,7 @@ export function registrationPage(api, signal, onRegistered) {
             inputField('phone', 'Nomor HP', { type: 'tel', inputmode: 'numeric', pattern: '(0|62)8[0-9]{7,11}', maxlength: 14, autocomplete: 'tel', placeholder: '081234567890' }),
             attachPasswordToggle(inputField('password', 'Kata sandi', { type: 'password', minlength: 8, maxlength: 72, autocomplete: 'new-password', help: passwordHint })),
             attachPasswordToggle(inputField('password_confirmation', 'Konfirmasi kata sandi', { type: 'password', maxlength: 72, autocomplete: 'new-password' })),
+            inputField('gender', 'Gender', { options: [['', 'Pilih gender'], ['male', 'Male'], ['female', 'Female']] }),
             inputField('initial_weight_kg', 'Berat badan', { type: 'number', inputmode: 'decimal', min: 20, max: 350, step: '0.01', placeholder: 'Contoh: 63.5' }),
             inputField('initial_height_cm', 'Tinggi badan', { type: 'number', inputmode: 'decimal', min: 80, max: 250, step: '0.01', placeholder: 'Contoh: 165' }),
         ];

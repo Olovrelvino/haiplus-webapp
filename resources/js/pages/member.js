@@ -140,10 +140,10 @@ export function profilePage(context) {
             let gender;
             if (!social) {
                 const phone = inputField('phone', 'Nomor Telepon', { type: 'tel', value: data.phone, required: Boolean(data.phone), maxlength: 32, autocomplete: 'tel', placeholder: '08xxxxxxxxxx', help: 'Gunakan nomor seluler Indonesia, diawali 08 atau +62.' });
-                gender = inputField('gender', 'Male', { type: 'radio', value: 'male', required: false });
+                gender = inputField('gender', 'Male', { type: 'radio', value: 'male', required: true });
                 gender.input.checked = data.gender === 'male';
                 const male = gender.input;
-                const female = el('input', { id: `${male.id}-female`, type: 'radio', name: 'gender', value: 'female', checked: data.gender === 'female', 'aria-describedby': gender.error.id });
+                const female = el('input', { id: `${male.id}-female`, type: 'radio', name: 'gender', value: 'female', required: true, checked: data.gender === 'female', 'aria-describedby': gender.error.id });
                 gender.node = el('fieldset', { class: 'profile-gender', tabindex: '-1', 'aria-describedby': gender.error.id },
                     el('legend', {}, 'Gender'),
                     el('div', { class: 'profile-radio-options' },
@@ -154,7 +154,6 @@ export function profilePage(context) {
             }
             const form = mutationForm({ api, path: '/member/profile', method: 'PATCH', signal, label: 'Simpan Perubahan', fields,
                     body: values => {
-                        if (gender) values.gender = gender.node.querySelector('input[name="gender"]:checked')?.value ?? null;
                         if (!social && !data.phone && !values.phone.trim()) delete values.phone;
                         return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === '' ? null : value]));
                     },
@@ -166,8 +165,8 @@ export function profilePage(context) {
     if (path === '/member/profile/data-rights') return [
         selected ? privacyPanel(context) : registrationMeasurements(context),
         privacyAction({ signal, type: 'delete_account',
-            description: 'Hapus akun dan data pribadi Anda secara permanen tanpa persetujuan Admin. Histori laporan dan transaksi yang diperlukan tetap disimpan dengan referensi anonim.',
-            confirm: 'Hapus akun secara permanen? Data pribadi dan berkas Anda akan dihapus, seluruh sesi akan diakhiri, dan akun ini tidak dapat digunakan kembali. Tindakan ini tidak dapat dibatalkan.',
+            description: 'Hapus akun, nama, kontak, dan berkas Anda tanpa persetujuan Admin. Gender serta histori laporan dan transaksi tetap tersimpan pada referensi akun tanpa nama dan kontak.',
+            confirm: 'Hapus akun secara permanen? Nama, kontak, dan berkas Anda akan dihapus. Gender serta histori laporan dan transaksi tetap tersimpan pada referensi akun tanpa nama dan kontak. Seluruh sesi diakhiri dan akun ini tidak dapat digunakan kembali.',
             run: async () => {
                 await api.request('/member/account', { method: 'DELETE', signal });
                 location.replace('/login');

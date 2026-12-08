@@ -200,11 +200,13 @@ class HaiMvpApiTest extends TestCase
         $admin = $this->admin();
         $member = $this->member();
         $another = $this->member();
+        $member->program->forceFill(['status' => 'active'])->save();
         $adminBase = '/api/admin';
         $missionData = [
             'program_id' => $member->program->public_id,
             'title' => 'Proof of publication', 'type' => 'story', 'brief' => 'Submit the publication link and screenshot.',
-            'deadline_at' => '2026-12-01T09:00:00+07:00', 'point_value' => 13, 'status' => 'published',
+            'publish_at' => now()->toIso8601String(), 'assignment_end_at' => now()->addDays(2)->toIso8601String(),
+            'mission_duration_days' => 1, 'point_value' => 13, 'status' => 'published',
             'evidence' => ['mode' => 'both', 'late_submission_allowed' => false, 'late_revision_allowed' => false],
         ];
         $mission = $this->actingAs($admin)->postJson("{$adminBase}/missions", $missionData)->assertCreated()->json('data.id');
@@ -212,15 +214,8 @@ class HaiMvpApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.title', 'Updated proof');
         $this->getJson("{$adminBase}/missions?program_id={$member->program->public_id}")->assertOk()
             ->assertJsonPath('data.0.id', $mission);
-        $this->postJson("{$adminBase}/missions/{$mission}/assignments", [
-            'program_member_id' => $another->public_id, 'due_at' => '2026-12-01T09:00:00+07:00',
-        ])->assertNotFound();
-        $this->postJson("{$adminBase}/missions/{$mission}/assignments", [
-            'program_member_id' => $member->public_id, 'due_at' => '2026-12-01T09:00:00+07:00',
-        ])->assertNoContent(201);
-        $this->postJson("{$adminBase}/missions/{$mission}/assignments", [
-            'program_member_id' => $member->public_id, 'due_at' => '2026-12-01T09:00:00+07:00',
-        ])->assertConflict();
+        $this->assertDatabaseCount('mission_assignments', 1);
+        $this->assertDatabaseMissing('mission_assignments', ['program_member_id' => $another->id]);
         $assignment = DB::table('mission_assignments')->value('public_id');
         $assignmentId = DB::table('mission_assignments')->value('id');
         $adminDetail = "{$adminBase}/mission-assignments/{$assignment}";
@@ -371,8 +366,7 @@ class HaiMvpApiTest extends TestCase
 
     private function png(): UploadedFile
     {
-        return UploadedFile::fake()->createWithContent('fixture.png',
-            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII='));
+        return UploadedFile::fake()->image('fixture.png', 1, 1);
     }
 
     private function admin(): User

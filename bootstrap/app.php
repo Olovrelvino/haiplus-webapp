@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\SecurityHeaders;
 use App\Support\ApiErrorResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -16,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(SecurityHeaders::class);
         $middleware->redirectGuestsTo(
             fn (Request $request) => $request->is('api', 'api/*') ? null : route('login'),
         );
@@ -24,7 +26,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api', 'api/*') || $request->expectsJson(),
         );
-        $exceptions->respond(ApiErrorResponse::sanitize(...));
+        $exceptions->respond(fn ($response, $exception, $request) =>
+            SecurityHeaders::apply($request, ApiErrorResponse::sanitize($response, $exception, $request)));
         $exceptions->render(function (UniqueConstraintViolationException $exception, Request $request) {
             if ($request->is('api', 'api/*')) {
                 return response()->json(['message' => 'Conflict.'], 409, ['Cache-Control' => 'no-store']);

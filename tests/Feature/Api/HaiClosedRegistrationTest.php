@@ -247,7 +247,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $this->assertDatabaseCount('point_transactions', 1);
     }
 
-    public function test_closed_legacy_routes_and_legacy_grants_cannot_reset_password_or_change_phone(): void
+    public function test_closed_legacy_routes_and_legacy_grants_cannot_reset_password_or_bypass_phone_validation(): void
     {
         $member = $this->member();
         $before = $member->user->only(['password', 'phone_e164', 'auth_version']);
@@ -262,7 +262,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
             ->postJson('/api/activation/completion', $this->completion())->assertForbidden();
         $this->assertSame($before, $member->user->fresh()->only(array_keys($before)));
         $this->assertDatabaseEmpty('outbound_messages');
-        $this->actingAs($member->user)->patchJson('/api/member/profile', ['phone' => '081234567890'])->assertUnprocessable();
+        $this->actingAs($member->user)->patchJson('/api/member/profile', ['phone' => 'invalid'])->assertUnprocessable();
     }
 
     public function test_csrf_session_rotation_and_login_grant_separation(): void
@@ -287,7 +287,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $this->postJson('/api/activation/completion', $this->completion(), ['X-CSRF-TOKEN' => $this->app['session']->token()])->assertNoContent();
         $this->assertLoginSessionLifecycle($member->user);
         $admin = $this->admin();
-        $admin->forceFill(['password' => Hash::make('SyntheticPassword123')])->save();
+        $admin->forceFill(['password' => Hash::make('SyntheticPassword123!')])->save();
         $this->assertLoginSessionLifecycle($admin);
     }
 
@@ -297,7 +297,7 @@ class HaiClosedRegistrationTest extends HaiApiTestCase
         $session = $this->app['request']->session();
         $oldId = $session->getId();
         $oldCsrf = $session->token();
-        $this->postJson('/api/login', ['email' => $user->email, 'password' => 'SyntheticPassword123'],
+        $this->postJson('/api/login', ['email' => $user->email, 'password' => 'SyntheticPassword123!'],
             ['X-CSRF-TOKEN' => $oldCsrf])->assertOk()->assertJsonPath('data.role', $user->role);
 
         $session = $this->app['request']->session();

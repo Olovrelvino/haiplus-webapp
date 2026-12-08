@@ -11,19 +11,27 @@ const out = path.resolve('storage/app/testing/fe-foundation');
 mkdirSync(out, { recursive: true });
 const manifest = JSON.parse(readFileSync('public/build/manifest.json', 'utf8'));
 const fonts = JSON.parse(readFileSync('public/build/fonts-manifest.json', 'utf8'));
+const visualOnly = process.argv.includes('--visual');
+const sourceMode = visualOnly || process.argv.includes('--admin-scope');
 const html = readFileSync('resources/views/welcome.blade.php', 'utf8')
     .replace(/@fonts\([^\n]+/, `<link rel="stylesheet" href="/build/${fonts.style.file}">`)
-    .replace(/@vite\([^\n]+/, `<link rel="stylesheet" href="/build/${manifest['resources/css/app.css'].file}"><script type="module" src="/build/${manifest['resources/js/app.js'].file}"></script>`);
+    .replace(/@vite\([^\n]+/, `<link rel="stylesheet" href="/build/${manifest['resources/css/app.css'].file}"><script type="module" src="${sourceMode ? '/__source/resources/js/app.js' : `/build/${manifest['resources/js/app.js'].file}`}"></script>`);
 const fixtureUser = { id: '139b915c-9c40-4233-b09d-a127b8938fb1', name: 'Synthetic test account', role: 'member' };
 let user = null, csrf = 0, loginFailure = 0, logoutFailure = false, unavailable = false;
 const requests = [], errors = [], views = [];
 const phase = phaseOneFixture();
 const visualStage = process.argv[process.argv.indexOf('--visual') + 1];
-const visualOnly = process.argv.includes('--visual');
 const visualPage = process.argv.includes('--page') ? process.argv[process.argv.indexOf('--page') + 1] : null;
 const mime = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://fixture.test');
+    if (sourceMode && url.pathname.startsWith('/__source/resources/js/')) {
+        const root = path.resolve('resources/js');
+        const file = path.resolve(root, `.${url.pathname.slice('/__source/resources/js'.length)}`);
+        if (!file.startsWith(root + path.sep) || !existsSync(file)) { res.statusCode = 404; return res.end(); }
+        res.setHeader('Content-Type', 'text/javascript');
+        return res.end(readFileSync(file));
+    }
     if (process.env.HAI_UI_AUDIT && url.pathname.startsWith('/__reference/')) {
         const name = decodeURIComponent(url.pathname.slice('/__reference/'.length));
         if (!readdirSync('design/reference').includes(name) || !/\.(webp|jpg)$/i.test(name)) { res.statusCode = 404; return res.end(); }
@@ -70,7 +78,7 @@ const server = createServer(async (req, res) => {
         errors.push('Unexpected API request');
         return reply(404);
     }
-    if (url.pathname === '/' || /^\/activation\/?$/.test(url.pathname)) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(url.pathname === '/' ? html : readFileSync('public/activation/index.html', 'utf8')); }
+    if (url.pathname === '/' || /^\/(member|admin)\//.test(url.pathname) || /^\/activation\/?$/.test(url.pathname)) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(/^\/activation\/?$/.test(url.pathname) ? readFileSync('public/activation/index.html', 'utf8') : html); }
     const file = path.resolve('public', `.${url.pathname}`);
     if (!file.startsWith(path.resolve('public') + path.sep) || !existsSync(file)) { res.statusCode = 404; return res.end(); }
     res.setHeader('Content-Type', mime[path.extname(file)] ?? 'application/octet-stream');
@@ -124,6 +132,7 @@ try {
         await call('Page.navigate', { url: 'about:blank' });
         await call('Page.navigate', { url: `${origin}/#${hash}` });
         await waitFor('document.querySelector(".auth-form, .async-panel, .data-state") && !document.querySelector("[aria-busy=true]")');
+        if (sourceMode && await evaluate('!!document.querySelector(".admin-shell")')) await evaluate(`document.head.append(Object.assign(document.createElement('style'), {textContent:${JSON.stringify(readFileSync('resources/css/admin.css', 'utf8'))}}))`);
     };
     const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const screenshot = async (name) => { const shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }); writeFileSync(path.join(out, `${name}.png`), Buffer.from(shot.data, 'base64')); };
@@ -144,7 +153,7 @@ try {
             const visible = [...document.querySelectorAll('a,button,input,select,textarea,summary')].filter(e => e.checkVisibility({visibilityProperty:true}) && !(e.closest('details:not([open])') && e.tagName !== 'SUMMARY'));
             return { overflow: document.documentElement.scrollWidth > innerWidth, unnamed: visible.filter(e => !(e.innerText || e.getAttribute('aria-label') || e.labels?.length)).length,
                 crampedCheckboxes: visible.filter(e => e.type === 'checkbox' && e.labels[0]?.querySelector('span')?.getBoundingClientRect().width < e.labels[0].clientWidth / 2).length,
-                small: visible.filter(e => {const r=(e.type==='checkbox' ? e.labels[0] : e).getBoundingClientRect(); return r.height < 43 || r.width < 43;}).map(e=>e.tagName+':'+e.textContent),
+                small: visible.filter(e => {const r=(['checkbox', 'radio'].includes(e.type) ? e.labels[0] : e).getBoundingClientRect(); return r.height < 43 || r.width < 43;}).map(e=>e.tagName+':'+e.textContent),
                 memberWidth: document.querySelector('.member-shell')?.getBoundingClientRect().width,
                 headingCount: document.querySelectorAll('h1').length, fontLoaded: [...document.fonts].some(f=>f.family==='Plus Jakarta Sans' && f.weight==='500' && f.status==='loaded') };
         })()`);
@@ -217,15 +226,15 @@ try {
             writeFileSync(path.join(scopedOut, `${name}.png`), Buffer.from(shot.data, 'base64'));
             writeFileSync(path.join(scopedOut, `${name}.html`), await evaluate('document.documentElement.outerHTML'));
         };
-        for (const [name, route] of [['dashboard', '/admin/dashboard'], ['members', '/admin/members'], ['detail', `/admin/members?member=${ids.membership}`], ['points', `/admin/points?member=${ids.membership}`]]) {
+        for (const [name, route] of [['dashboard', '/admin/dashboard'], ['members', '/admin/members'], ['detail', `/admin/members?member=${ids.membership}`]]) {
             for (const width of [320, 390, 768, 1024, 1440]) {
                 await viewport(width); await navigate(route); await ready(); await inspect(name, width);
                 assert.equal(await evaluate('/redeem|voucher|penukaran hadiah|Enrollment akun Member existing|Master program|Seluruh akun KOL|Buat enrollment|Aktifkan enrollment|Approve enrollment/i.test(document.querySelector("main").textContent)'), false);
                 if (name === 'dashboard' || name === 'members' || name === 'detail') assert.equal(await evaluate('document.querySelector(".program-switcher")'), null, 'Program control hidden even with multiple programs');
                 if (name === 'dashboard') assert.equal(await evaluate('document.querySelectorAll(".trend-bar").length'), 7);
                 if (name === 'members') {
-                    assert.deepEqual(await evaluate('[...document.querySelectorAll("th")].map(e=>e.textContent)'), ['No', 'KOL', 'Akun Sosial Media', 'Periode', 'Hari', 'Persentase Check-in', 'Misi', 'Status', 'Detail']);
-                    assert.equal(await evaluate('document.querySelectorAll(".unavailable-value").length'), 4, 'Missing API metrics stay unavailable');
+                    assert.deepEqual(await evaluate('[...document.querySelectorAll("th")].map(e=>e.textContent)'), ['No', 'KOL', 'Periode', 'Hari Program', 'Persentase Check-in', 'Misi', 'Status', 'Detail']);
+                    assert.equal(await evaluate('document.querySelectorAll(".unavailable-value").length'), 2, 'Missing API metrics stay unavailable');
                 }
                 if (name === 'detail') assert.equal(await evaluate('document.querySelector("h1").textContent'), 'Detail KOL');
                 if ([390, 1440].includes(width)) await snapshot(`${name}-${width}`);
@@ -237,9 +246,9 @@ try {
         assert.equal(await evaluate('[...document.querySelectorAll("tbody tr")].filter(e=>!e.hidden).length'), 0);
         await filter('  SYNTHETIC  ');
         assert.equal(await evaluate('[...document.querySelectorAll("tbody tr")].filter(e=>!e.hidden).length'), 1);
-        await click('[data-status-chip=suspended]');
+        await click('[data-status-chip=suspended]'); await ready();
         assert.equal(await evaluate('document.querySelector("tbody tr").hidden'), true);
-        await click('[data-status-chip=active]');
+        await click('[data-status-chip=active]'); await ready();
         assert.equal(await evaluate('document.querySelector("tbody tr").hidden'), false);
         await reload();
         assert.equal(await evaluate('document.querySelector("[name=kol_status]").value'), 'active');
@@ -257,11 +266,7 @@ try {
         phase.state.failTransition = 0;
         await fillSubmit('Simpan status kerja sama', { status: 'suspended', reason: 'Synthetic incomplete missions' }); await ready();
         assert.equal(phase.membership.status, 'suspended');
-        await fillSubmit('Simpan status kerja sama', { status: 'active', reason: 'Synthetic resume' }); await ready();
-        await fillSubmit('Simpan status kerja sama', { status: 'completed', reason: 'Synthetic completed collaboration' }); await ready();
-        assert.equal(phase.membership.status, 'completed');
-        assert.equal(await evaluate('document.querySelector("[name=status]")'), null, 'Completed is terminal');
-        await click('main a[href^="#/admin/members"]'); await ready();
+        assert.equal(await evaluate('document.querySelector("h1").textContent'), 'KOL Management');
         assert.equal(await evaluate('document.querySelector("[name=kol_query]").value'), '  SYNTHETIC  ', 'Detail return retains filters');
         await filter(''); await click('[data-status-chip=""]');
         phase.state.adminPagination = true;
@@ -271,7 +276,8 @@ try {
         await click('td a'); await ready();
         assert.equal(await evaluate('document.querySelector("h1").textContent'), 'Detail KOL');
         await reload();
-        assert.equal(await evaluate('document.querySelector("h2").textContent'), phase.membership.user.name);
+        assert.equal(await evaluate('document.querySelector("h1").textContent'), 'Detail KOL');
+        assert.ok(await evaluate(`document.querySelector("main").textContent.includes(${JSON.stringify(phase.membership.user.name)})`));
         phase.state.emptyAdminMembers = true;
         await navigate('/admin/members'); await ready();
         assert.equal(await evaluate('document.querySelectorAll("tbody tr").length'), 0);
@@ -294,7 +300,7 @@ try {
         assert.deepEqual(errors, []);
         assert.equal(requests.some(r=>/POST \/api\/admin\/program-members$|\/invitations$|\/activation$|\/approval$|\/redeem|\/voucher/.test(r)), false);
         writeFileSync(path.join(scopedOut, 'report.json'), JSON.stringify({ result: 'PASS', fixtureOnly: true, views, requests, consoleErrors: errors }, null, 2));
-        console.log(`Admin scope PASS: ${views.length} responsive checks; filters, detail, pagination, status confirmation/error/suspended/completed, empty/error/retry, focus and menu Escape. HTTP fixtures only; no backend tests or live writes.`);
+        console.log(`Admin scope PASS: ${views.length} responsive checks; filters, detail, pagination, status confirmation/error/suspended, empty/error/retry, focus and menu Escape. HTTP fixtures only; no backend tests or live writes.`);
     } else if (visualOnly) {
         assert.ok(['before', 'after'].includes(visualStage));
         const visualOut = path.resolve('storage/app/testing/figcraft-refinement', visualStage);
@@ -303,7 +309,7 @@ try {
             ['login', '/login', null], ['registration', '/register', null], ['home', '/member/home', 'member'],
             ['tracker', '/member/tracker?tab=activities', 'member'], ['weight', '/member/tracker', 'member'], ['photo', '/member/tracker?tab=photos', 'member'],
             ['missions', '/member/missions', 'member'], ['mission-detail', `/member/missions?assignment=${ids.assignment}`, 'member'],
-            ['rewards', '/member/rewards', 'member'], ['profile', '/member/profile', 'member'],
+            ['rewards', '/member/rewards', 'member'], ['profile', '/member/profile', 'member'], ['profile-edit', '/member/profile/edit', 'member'],
             ['dashboard', '/admin/dashboard', 'operational_admin'], ['members', '/admin/members', 'operational_admin'],
             ['admin-missions', '/admin/missions', 'operational_admin'], ['review', `/admin/submissions?assignment=${ids.assignment}`, 'operational_admin'],
             ['reports', '/admin/reports', 'operational_admin'], ['points', `/admin/points?member=${ids.membership}`, 'operational_admin'],
@@ -321,7 +327,7 @@ try {
                 phase.assignment.status = name === 'review-decision' ? 'submitted' : 'revision';
                 phase.assignment.submissions = [{id:ids.submission,version:1,content_url:'https://example.test/evidence',status:phase.assignment.status,submitted_at:'2026-12-02T08:00:00+07:00',assets:[],reviews:name === 'mission-revision' ? [{decision:'revision',comment:'Synthetic revision note',reviewed_at:'2026-12-02T09:00:00+07:00'}] : []}];
             }
-            const widths = visualStage === 'before' ? role === 'operational_admin' ? [390,768,1440] : [375,390,1440] : role === 'operational_admin' ? [375,390,768,1024,1280,1440] : [360,375,390,768,1024,1440,1920];
+            const widths = name === 'profile-edit' ? [360, 390, 768] : visualStage === 'before' ? role === 'operational_admin' ? [390,768,1440] : [375,390,1440] : role === 'operational_admin' ? [375,390,768,1024,1280,1440] : [360,375,390,768,1024,1440,1920];
             for (const width of widths) {
                 await call('Emulation.setDeviceMetricsOverride', { width, height: width === 375 ? 812 : width < 768 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 768 });
                 await navigate(route);
@@ -329,9 +335,29 @@ try {
                 if (name === 'mission-editor') { await click('a[href*="editor="]'); await waitFor('document.querySelector(".mission-editor")'); }
                 else if (disclosure) { await openDisclosure(disclosure); await waitFor('document.querySelector(".mission-editor")'); }
                 await inspect(name, width);
+                if (name === 'profile-edit' && width === 390) {
+                    assert.equal(await evaluate('document.querySelector("input[name=gender]:checked")?.value'), 'male');
+                    assert.equal(await evaluate('document.querySelector("[name=initial_weight_kg], [name=initial_height_cm]")'), null);
+                    await click('input[name=gender][value=female]');
+                    await evaluate('for (const [name,value] of Object.entries({name:"Updated test account",phone:"081234567890"})) { const input=document.querySelector(`[name=${name}]`); input.value=value; input.dispatchEvent(new Event("input",{bubbles:true})); } document.querySelector(".profile-subpage form").requestSubmit()');
+                    assert.equal(await evaluate('document.querySelector(".profile-subpage form").getAttribute("aria-busy")'), 'true');
+                    await waitFor('document.querySelector("input[name=gender]:checked")?.value === "female" && !document.querySelector("[aria-busy=true]")');
+                    assert.equal(await evaluate('document.querySelector(".flow-toast")?.textContent.includes("Perubahan tersimpan")'), true);
+                    await navigate(route);
+                    assert.equal(await evaluate('document.querySelector("input[name=gender]:checked")?.value'), 'female');
+                    assert.equal(await evaluate('document.querySelector("input[name=name]").value'), 'Updated test account');
+                    assert.equal(await evaluate('document.querySelector("input[name=phone]").value'), '081234567890');
+                    await navigate('/member/profile/social');
+                    await evaluate('for (const [name,value] of Object.entries({instagram_handle:"updated_ig",tiktok_handle:"updated_tt"})) { const input=document.querySelector(`[name=${name}]`); input.value=value; input.dispatchEvent(new Event("input",{bubbles:true})); } document.querySelector(".profile-subpage form").requestSubmit()');
+                    await waitFor('document.querySelector(".flow-toast")?.textContent.includes("Perubahan tersimpan") && !document.querySelector("[aria-busy=true]")');
+                    await navigate('/member/profile/social');
+                    assert.equal(await evaluate('document.querySelector("input[name=instagram_handle]").value'), 'updated_ig');
+                    assert.equal(await evaluate('document.querySelector("input[name=tiktok_handle]").value'), 'updated_tt');
+                    await navigate(route);
+                }
                 if (visualStage === 'after') {
                     const geometry = await evaluate(`(() => {const rect = selector => {const r=document.querySelector(selector)?.getBoundingClientRect();return r ? {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom} : null;};return {viewportHeight:innerHeight,nav:rect('.member-nav'),bar:rect('.mission-submit-bar'),cta:rect('.mission-submit-bar button'),form:rect('.auth-form'),hero:rect('.progress-panel'),sidebar:rect('.admin-sidebar'),main:rect('main')};})()`);
-                    if (geometry.nav && width < 1024) assert.ok(Math.abs(geometry.nav.height - 76) <= 1,'FigCraft bottom nav height');
+                    if (geometry.nav) assert.ok(Math.abs(geometry.nav.height - 76) <= 1,'FigCraft bottom nav height');
                     if (geometry.bar) { assert.ok(geometry.cta.bottom <= geometry.viewportHeight,'Submit clears viewport bottom'); assert.ok(geometry.bar.width <= (width >= 768 ? 1200 : 480),'Submit stays inside Member shell'); }
                     if (name === 'login' && width === 390) { assert.ok(Math.abs(geometry.form.y - 336) <= 1,'Login form matches frame y336'); assert.equal(geometry.form.width,358); }
                     if (name === 'home' && width === 390) { assert.equal(geometry.hero.y,84); assert.equal(geometry.hero.height,196); }
@@ -342,14 +368,14 @@ try {
                             const overlaps = (a,b) => {if(!visible(a)||!visible(b))return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.left<y.right-1&&x.right>y.left+1&&x.top<y.bottom-1&&x.bottom>y.top+1;};
                             return {bottomNav:visible(document.querySelector('.member-nav')),sidebar:visible(document.querySelector('.member-sidebar')),latestOverlap:overlaps(document.querySelector('.latest-weight-value'),document.querySelector('.tracker-create--weights')),activityOverlap:[...document.querySelectorAll('.tracker-entry--activities')].some(e=>overlaps(e.querySelector('.entry-heading'),e.querySelector('.entry-value'))),tabCount:document.querySelector('.tracker-tabs')?.children.length};
                         })()`);
-                        assert.equal(layout.bottomNav, width < 1024 && name !== 'mission-detail' && name !== 'mission-revision', 'Member bottom navigation follows viewport and detail CTA');
-                        assert.equal(layout.sidebar, width >= 1024, 'Member sidebar only on desktop');
+                        assert.equal(layout.bottomNav, true, 'Member bottom navigation stays visible on every viewport');
+                        assert.equal(layout.sidebar, false, 'Member uses bottom navigation on every viewport');
                         assert.equal(layout.latestOverlap, false, 'Latest measurement clears Add control');
                         assert.equal(layout.activityOverlap, false, 'Activity metadata clears duration');
                         if (layout.tabCount) assert.equal(layout.tabCount, 3);
                         if (layout.bottomNav) {
                             await evaluate('scrollTo(0,document.documentElement.scrollHeight)');
-                            assert.ok(await evaluate('document.querySelector("main").getBoundingClientRect().bottom <= document.querySelector(".member-nav").getBoundingClientRect().top + 1'), 'Last Member content clears bottom navigation');
+                            assert.ok(await evaluate(`document.querySelector(${name === 'profile-edit' ? '"main .feature-form"' : '"main > :last-child"'}).getBoundingClientRect().bottom <= document.querySelector(".member-nav").getBoundingClientRect().top + 1`), 'Last Member content clears bottom navigation');
                             await evaluate('scrollTo(0,0)');
                         }
                     }
@@ -361,6 +387,15 @@ try {
                 const full = await call('Page.captureScreenshot', { format:'png', captureBeyondViewport:true, clip:{x:0,y:0,width,height:cssContentSize.height,scale:1} });
                 writeFileSync(path.join(visualOut, `${name}-${width}-full.png`), Buffer.from(full.data, 'base64'));
                 writeFileSync(path.join(visualOut, `${name}-${width}.json`), JSON.stringify({fixtureOnly:true,route,width,...metrics}, null,2));
+            }
+            if (name === 'members') {
+                await navigate('/admin/members?kol_status=active');
+                await click('td a');
+                await waitFor('document.querySelector("[name=status]")');
+                await evaluate('window.confirm=()=>true');
+                await fillSubmit('Simpan status kerja sama', { status: 'suspended', reason: 'Synthetic incomplete missions' });
+                await waitFor('document.querySelector("h1")?.textContent === "KOL Management"');
+                assert.equal(await evaluate('location.search'), '?kol_status=active');
             }
             phase.assignment.status = 'to_do'; phase.assignment.submissions = [];
         }

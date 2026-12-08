@@ -9,6 +9,7 @@ use App\Support\IndonesianPhone;
 use App\Support\MemberConsent;
 use App\Support\PasswordPolicy;
 use App\Support\SelfRegistration;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -31,11 +32,12 @@ class RegistrationController extends Controller
     {
         abort_if($request->user(), 409);
         abort_if(array_diff(array_keys($request->all()), ['name', 'email', 'phone', 'password', 'password_confirmation',
-            'initial_weight_kg', 'initial_height_cm', 'consents']), 422);
+            'gender', 'initial_weight_kg', 'initial_height_cm', 'consents']), 422);
         $data = $request->validate(['name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'ascii', 'email', 'max:255'], 'phone' => ['required', 'string', 'max:32'],
             'password' => PasswordPolicy::rules(),
             'password_confirmation' => ['bail', 'required', 'string', 'same:password'],
+            'gender' => ['required', 'string', 'in:male,female'],
             'initial_weight_kg' => ['required', 'numeric', 'decimal:0,2', 'between:20,350'],
             'initial_height_cm' => ['required', 'numeric', 'decimal:0,2', 'between:80,250'],
             'consents' => ['required', 'array:program_terms,progress_data'],
@@ -47,25 +49,33 @@ class RegistrationController extends Controller
             'consents.progress_data.accepted' => ['required', 'accepted']], PasswordPolicy::messages());
         $email = User::normalizeEmail($data['email']);
         $phone = IndonesianPhone::normalize($data['phone']);
-        $user = DB::transaction(function () use ($data, $email, $phone): User {
-            foreach ($data['consents'] as $type => $consent) {
-                abort_unless($consent['version'] === MemberConsent::policy($type)['version'], 409);
-            }
-            abort_if(User::query()->whereEmailIgnoringCase($email)->exists() || User::query()->where('phone_e164', $phone)->exists(), 409);
-            $user = User::query()->create(['name' => $data['name'], 'email' => $email, 'password' => $data['password']]);
-            $user->forceFill(['role' => User::MEMBER, 'status' => 'active', 'phone' => $phone, 'phone_e164' => $phone])->save();
-            DB::table('kol_registrations')->insert(['user_id' => $user->id, 'initial_weight_kg' => $data['initial_weight_kg'],
-                'initial_height_cm' => $data['initial_height_cm'], 'created_at' => now()]);
-            foreach ($data['consents'] as $type => $consent) {
-                $version = $consent['version'];
-                DB::table('user_consents')->insert(['user_id' => $user->id, 'consent_type' => $type, 'policy_version' => $version, 'accepted_at' => now()]);
-                AuditLog::record($user->id, 'consent.accepted', 'user', $user->id, 'Registration consent.', [], ['type' => $type, 'version' => $version]);
-            }
-            SelfRegistration::enroll($user);
-            AuditLog::record($user->id, 'account.self_registered', 'user', $user->id, 'KOL account registered.', [], []);
+        try {
+            $user = DB::transaction(function () use ($data, $email, $phone): User {
+                foreach ($data['consents'] as $type => $consent) {
+                    abort_unless($consent['version'] === MemberConsent::policy($type)['version'], 409);
+                }
+                abort_if(User::query()->whereEmailIgnoringCase($email)->exists() || User::query()->where('phone_e164', $phone)->exists(), 409);
+                $user = User::query()->create(['name' => $data['name'], 'email' => $email, 'password' => $data['password'], 'gender' => $data['gender']]);
+                $user->forceFill(['role' => User::MEMBER, 'status' => 'active', 'phone' => $phone, 'phone_e164' => $phone])->save();
+                DB::table('kol_registrations')->insert(['user_id' => $user->id, 'initial_weight_kg' => $data['initial_weight_kg'],
+                    'initial_height_cm' => $data['initial_height_cm'], 'created_at' => now()]);
+                foreach ($data['consents'] as $type => $consent) {
+                    $version = $consent['version'];
+                    DB::table('user_consents')->insert(['user_id' => $user->id, 'consent_type' => $type, 'policy_version' => $version, 'accepted_at' => now()]);
+                    AuditLog::record($user->id, 'consent.accepted', 'user', $user->id, 'Registration consent.', [], ['type' => $type, 'version' => $version]);
+                }
+                SelfRegistration::enroll($user);
+                AuditLog::record($user->id, 'account.self_registered', 'user', $user->id, 'KOL account registered.', [], []);
 
-            return $user;
-        }, 3);
+                return $user;
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (User::query()->whereEmailIgnoringCase($email)->exists() || User::query()->where('phone_e164', $phone)->exists()) {
+                abort(409);
+            }
+
+            throw $exception;
+        }
         Auth::guard('web')->login($user->refresh());
         $request->session()->regenerate(true);
         $request->session()->regenerateToken();

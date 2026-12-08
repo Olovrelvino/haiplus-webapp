@@ -32,6 +32,10 @@ class LocalKolPreviewSeeder extends Seeder
                 || ! preg_match('/[A-Z]/', $password) || ! preg_match('/[a-z]/', $password) || ! preg_match('/[0-9]/', $password)) {
                 throw new RuntimeException('Set HAI_LOCAL_KOL_PASSWORD to 12–72 bytes with uppercase, lowercase and a number.');
             }
+            $gender = getenv('HAI_LOCAL_KOL_GENDER');
+            if (! in_array($gender, ['male', 'female'], true)) {
+                throw new RuntimeException('Set HAI_LOCAL_KOL_GENDER to male or female.');
+            }
 
             $program = Program::query()->where('name', 'DEMO LOKAL HAI+ - Preview KOL')->first();
             if (! $program) {
@@ -42,7 +46,8 @@ class LocalKolPreviewSeeder extends Seeder
 
             $member = new User;
             $member->forceFill(['public_id' => (string) Str::uuid(), 'name' => 'KOL Demo Lokal HAI+',
-                'email' => 'kol@haiplus.com', 'password' => $password, 'role' => User::MEMBER, 'status' => 'active'])->save();
+                'email' => 'kol@haiplus.com', 'password' => $password, 'role' => User::MEMBER, 'status' => 'active',
+                'gender' => $gender])->save();
             $start = CarbonImmutable::today($program->timezone);
             $member->programMemberships()->create(['program_id' => $program->id, 'start_date' => $start->toDateString(),
                 'end_date' => $start->addDays($program->duration_days - 1)->toDateString(), 'status' => 'active'])

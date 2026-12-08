@@ -44,8 +44,8 @@ function kolMissionProgress(member) {
         el('small', {}, missions.total === 0 ? 'Belum ada assignment' : 'Approved / assignment'));
 }
 
-function memberOperations(context, member, reload) {
-    const { api, signal } = context;
+function memberOperations(context, member) {
+    const { api, signal, params } = context;
     const base = `/admin/program-members/${member.id}`;
     if (member.status === 'deleted') return section('Akun Deleted', facts([
         ['Referensi anonim', member.user.name], ['Status', status('deleted')],
@@ -65,7 +65,11 @@ function memberOperations(context, member, reload) {
             transitions[member.status]?.length ? mutationForm({ api, path: `${base}/transitions`, signal,
                 fields: [inputField('status', 'Status tujuan', { options: transitions[member.status].map((value) => [value, ({ suspended: 'Suspended', completed: 'Completed', active: 'Active', approved: 'Approved', rejected: 'Rejected' })[value]]) }), reasonField()],
                 label: 'Simpan status kerja sama', confirm: 'Simpan perubahan status kerja sama? Akses KOL mengikuti status baru. Status Completed dan Rejected tidak dapat diubah kembali.',
-                errorMessages: { 409: 'Status belum dapat diubah. Completed hanya tersedia mulai tanggal akhir program. Muat ulang detail untuk memeriksa status terbaru.' }, onSuccess: reload,
+                errorMessages: { 409: 'Status belum dapat diubah. Completed hanya tersedia mulai tanggal akhir program. Muat ulang detail untuk memeriksa status terbaru.' },
+                onSuccess: () => {
+                    const query = new URLSearchParams([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
+                    navigate(`/admin/members${query.size ? `?${query}` : ''}`);
+                },
             }) : el('p', {}, 'Kerja sama telah berakhir. Status tidak dapat diubah kembali.')),
     );
 }
@@ -74,12 +78,12 @@ export function adminMembers(context) {
     const { api, signal, params } = context;
     const page = params.get('page') ?? 1;
     const state = ['active', 'suspended', 'deleted'].includes(params.get('kol_status')) ? params.get('kol_status') : '';
-    return remotePanel(() => api.request(`/admin/program-members?${new URLSearchParams({ page, ...(state ? { status: state } : {}) })}`, { signal }), (result, reload) => {
+    return remotePanel(() => api.request(`/admin/program-members?${new URLSearchParams({ page, ...(state ? { status: state } : {}) })}`, { signal }), (result) => {
         const listParams = Object.fromEntries([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
         if (params.has('member')) {
             const member = result.data.find((entry) => entry.id === params.get('member'));
             return [member ? [
-                memberOperations(context, member, reload),
+                memberOperations(context, member),
             ] : empty('Detail KOL tidak ditemukan pada halaman ini. Kembali ke daftar untuk memilih KOL.')];
         }
         const rows = result.data.map((member, index) => [

@@ -46,7 +46,7 @@ class HaiAccountDeletionTest extends HaiApiTestCase
         $this->assertNotNull($deleted->deleted_at);
         $this->assertNotSame($email, $deleted->email);
         $this->assertNull($deleted->phone);
-        $this->assertNull($deleted->gender);
+        $this->assertSame('female', $deleted->gender);
         $this->assertNull($deleted->instagram_handle);
         $this->assertDatabaseHas('program_members', ['id' => $member->id, 'status' => 'deleted']);
         $this->assertDatabaseHas('mission_assignments', ['id' => $assignment->id, 'status' => 'cancelled']);

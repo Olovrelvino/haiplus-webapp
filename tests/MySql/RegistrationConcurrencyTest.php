@@ -23,9 +23,11 @@ final class RegistrationConcurrencyTest extends PhaseTwoTestCase
     {
         return ['operation' => 'register', 'arguments' => [['program_id' => $link->public_id, 'start_date' => $link->start_date, 'end_date' => $link->end_date], $extra + [
             'name' => 'Concurrent registration', 'email' => bin2hex(random_bytes(6)).'@example.test', 'phone' => '+628'.random_int(1000000000, 9999999999),
-            'password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123',
+            'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
+            'gender' => 'female',
             'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50',
-            'consents' => ['program_terms' => 'mysql-v1', 'progress_data' => 'mysql-v1'],
+            'consents' => ['program_terms' => ['version' => 'mysql-v1', 'accepted' => true],
+                'progress_data' => ['version' => 'mysql-v1', 'accepted' => true]],
         ]]];
     }
 

@@ -23,6 +23,7 @@ class HaiSchemaTest extends TestCase
     {
         return [
             'daily check-in' => ['daily_checkins', ['program_member_id', 'checkin_date']],
+            'daily weight' => ['weight_entries', ['program_member_id', 'measured_on']],
             'mission assignment' => ['mission_assignments', ['mission_id', 'program_member_id']],
             'submission revision' => ['mission_submissions', ['mission_assignment_id', 'version']],
             'ledger event' => ['point_transactions', ['idempotency_key']],
@@ -36,6 +37,10 @@ class HaiSchemaTest extends TestCase
     public function test_evidence_ledger_and_referral_foreign_keys_reference_the_correct_parents(): void
     {
         $relations = [
+            'program_members' => ['user_id' => 'users', 'program_id' => 'programs'],
+            'daily_checkins' => ['program_member_id' => 'program_members'],
+            'mission_assignments' => ['mission_id' => 'missions', 'program_member_id' => 'program_members'],
+            'mission_submissions' => ['mission_assignment_id' => 'mission_assignments'],
             'submission_assets' => ['submission_id' => 'mission_submissions'],
             'submission_reviews' => ['submission_id' => 'mission_submissions', 'reviewer_id' => 'users'],
             'point_transactions' => ['program_member_id' => 'program_members', 'point_rule_id' => 'point_rules', 'reward_claim_id' => 'reward_claims', 'reversal_of_id' => 'point_transactions'],

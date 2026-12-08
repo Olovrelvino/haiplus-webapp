@@ -395,8 +395,9 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->assertDatabaseCount('submission_reviews', 1);
         $this->assertDatabaseCount('notifications', 1);
         $this->assertDatabaseHas('notifications', ['program_member_id' => $owner->id,
-            'event_key' => 'mission:'.$current->public_id.':rejected',
-            'payload_json' => json_encode(['resource_id' => $assignment->public_id, 'status' => 'rejected'], JSON_THROW_ON_ERROR)]);
+            'event_key' => 'mission:'.$current->public_id.':rejected']);
+        $this->assertEquals(['resource_id' => $assignment->public_id, 'status' => 'rejected'],
+            json_decode(DB::table('notifications')->sole()->payload_json, true, flags: JSON_THROW_ON_ERROR));
     }
 
     public function test_mission_approval_rolls_back_credit_review_and_status_when_audit_fails(): void
@@ -441,6 +442,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
                 'id' => $member->public_id, 'status' => 'active', 'timezone' => 'Asia/Jakarta',
                 'today' => '2026-11-28', 'start_date' => '2026-11-01', 'end_date' => '2027-01-29',
                 'day' => 28, 'streak' => 1, 'checkin_dates' => ['2026-11-28', '2026-11-26', '2026-11-25'],
+                'checkin_progress' => ['completed' => 3, 'total' => 90, 'percentage' => 3.3],
                 'wallet_balance' => 7, 'mission_reminders' => [
                     ['id' => $pending->public_id, 'title' => 'Test mission', 'status' => 'to_do', 'due_at' => $pending->due_at],
                     ['id' => $revision->public_id, 'title' => 'Test mission', 'status' => 'revision', 'due_at' => $revision->due_at],
@@ -549,7 +551,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $payload = ['program_id' => $program->public_id, 'title' => 'Automatic mission', 'type' => 'story',
             'brief' => 'Mission brief', 'status' => 'published', 'publish_at' => '2026-11-27T18:00:00+00:00',
             'assignment_end_at' => '2026-12-02T19:00:00+07:00', 'mission_duration_days' => 1,
-            'evidence' => ['mode' => 'none', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
+            'evidence' => ['mode' => 'link', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
 
         $this->postJson('/api/admin/missions', $payload)->assertUnauthorized();
         $this->actingAs($member->user)->postJson('/api/admin/missions', $payload)->assertForbidden();
@@ -646,7 +648,9 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->putJson('/api/admin/point-rules/'.$newRule, array_replace($change, ['points' => 0, 'idempotency_key' => 'tiktok-zero']))
             ->assertCreated();
         $this->actingAs($member->user)->getJson($base.'/'.$assignment->public_id)->assertOk()->assertJsonPath('data.point_value', 30);
-        $this->assertDatabaseHas('point_transactions', ['id' => $credit->id, 'points_delta' => 30, 'snapshot_json' => $credit->snapshot_json]);
+        $this->assertDatabaseHas('point_transactions', ['id' => $credit->id, 'points_delta' => 30]);
+        $this->assertEquals(json_decode($credit->snapshot_json, true, flags: JSON_THROW_ON_ERROR),
+            json_decode(DB::table('point_transactions')->where('id', $credit->id)->value('snapshot_json'), true, flags: JSON_THROW_ON_ERROR));
         $this->assertDatabaseCount('point_transactions', 1);
     }
 

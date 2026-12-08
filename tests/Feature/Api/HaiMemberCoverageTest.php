@@ -44,7 +44,7 @@ class HaiMemberCoverageTest extends HaiApiTestCase
 
         $this->actingAs($user)->getJson($route)->assertOk()->assertExactJson(['data' => [
             'id' => $user->public_id, 'name' => $user->name, 'email' => $user->email,
-            'display_name' => null, 'phone' => null, 'gender' => null, 'instagram_handle' => null, 'tiktok_handle' => null,
+            'display_name' => null, 'phone' => null, 'gender' => 'male', 'instagram_handle' => null, 'tiktok_handle' => null,
         ]]);
         $this->patchJson($route, [
             'name' => str_repeat('a', 256), 'display_name' => str_repeat('a', 256),
@@ -75,16 +75,34 @@ class HaiMemberCoverageTest extends HaiApiTestCase
             ->assertJsonValidationErrors('phone');
         $this->patchJson($route, ['phone' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('phone');
         $this->patchJson($route, ['gender' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('gender');
+        $this->patchJson($route, ['gender' => null])->assertUnprocessable()->assertJsonValidationErrors('gender');
+        $this->patchJson($route, ['gender' => ''])->assertUnprocessable()->assertJsonValidationErrors('gender');
+        DB::table('program_members')->where('id', $owner->id)->update(['initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50']);
+        DB::table('kol_registrations')->insert(['user_id' => $user->id, 'program_member_id' => $owner->id,
+            'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50', 'created_at' => now()]);
+        foreach (['initial_weight_kg' => '70.00', 'initial_height_cm' => null] as $field => $value) {
+            $this->patchJson($route, [$field => $value])->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
         $this->patchJson($route, ['name' => 'Updated Member', 'phone' => '0812-3456-7890', 'gender' => 'female',
+            'instagram_handle' => 'updated_ig', 'tiktok_handle' => 'updated_tt',
             'role' => 'operational_admin', 'status' => 'inactive', 'points' => 999, 'user_id' => $peer->user->public_id])
             ->assertOk()->assertJsonPath('data.phone', '+6281234567890')->assertJsonPath('data.gender', 'female');
         $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'Updated Member', 'phone_e164' => '+6281234567890',
             'phone_verified_at' => null, 'auth_version' => $version + 1, 'gender' => 'female', 'role' => 'member', 'status' => 'active']);
         $this->assertDatabaseHas('users', ['id' => $peer->user_id, 'name' => $peer->user->name, 'phone_e164' => '+6289876543210']);
-        $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'female')->assertJsonPath('data.name', 'Updated Member');
+        $this->assertDatabaseHas('users', ['id' => $peer->user_id, 'gender' => 'male', 'instagram_handle' => null, 'tiktok_handle' => null]);
+        $this->assertDatabaseHas('program_members', ['id' => $owner->id, 'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50']);
+        $this->assertDatabaseHas('kol_registrations', ['user_id' => $user->id, 'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50']);
+        $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'female')->assertJsonPath('data.name', 'Updated Member')
+            ->assertJsonPath('data.instagram_handle', 'updated_ig')->assertJsonPath('data.tiktok_handle', 'updated_tt');
         $this->patchJson($route, ['phone' => '6281234567890', 'gender' => 'male'])->assertOk()
             ->assertJsonPath('data.gender', 'male');
         $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'male');
+        Auth::logout();
+        Auth::forgetGuards();
+        $this->postJson('/api/login', ['email' => $user->email, 'password' => 'password'])->assertOk();
+        $this->getJson($route)->assertOk()->assertJsonPath('data.gender', 'male')
+            ->assertJsonPath('data.instagram_handle', 'updated_ig')->assertJsonPath('data.tiktok_handle', 'updated_tt');
         $this->assertSame($version + 1, $user->fresh()->auth_version);
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $user->id, 'entity_id' => $user->id,
             'action' => 'account.profile_updated']);

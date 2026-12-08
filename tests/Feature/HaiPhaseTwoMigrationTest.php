@@ -15,9 +15,11 @@ class HaiPhaseTwoMigrationTest extends TestCase
         $migrations = glob('database/migrations/*.php');
         $phaseOne = array_values(array_filter($migrations, fn ($path) => str_contains($path, '0001_01_01') || str_contains($path, '2026_11_27')));
         $phaseTwo = array_values(array_diff($migrations, $phaseOne));
+        $requiredGender = array_values(array_filter($phaseTwo, fn ($path) => str_contains($path, '000005_require_user_gender')));
+        $phaseTwo = array_values(array_diff($phaseTwo, $requiredGender));
         $this->artisan('migrate', ['--path' => $phaseOne])->assertSuccessful();
         $user = DB::table('users')->insertGetId(['name' => 'Legacy', 'email' => 'legacy@example.test', 'password' => 'fixture']);
-        $program = DB::table('programs')->insertGetId(['name' => 'Legacy', 'timezone' => 'UTC']);
+        $program = DB::table('programs')->insertGetId(['name' => 'Legacy', 'timezone' => 'Asia/Jakarta']);
         $member = DB::table('program_members')->insertGetId(['user_id' => $user, 'program_id' => $program,
             'start_date' => '2026-11-01', 'end_date' => '2027-01-29']);
         $reward = DB::table('rewards')->insertGetId(['name' => 'Legacy', 'reward_type' => 'voucher', 'point_cost' => 10, 'stock' => 1]);
@@ -25,6 +27,9 @@ class HaiPhaseTwoMigrationTest extends TestCase
             'points_spent' => 10, 'status' => 'issued', 'idempotency_key' => 'legacy', 'claimed_at' => now()]);
         DB::table('point_transactions')->insert(['program_member_id' => $member, 'reward_claim_id' => $claim,
             'points_delta' => -10, 'event_type' => 'reward_debit', 'idempotency_key' => 'legacy-debit', 'created_at' => now()]);
+        DB::table('point_transactions')->insert(['program_member_id' => $member, 'points_delta' => 10,
+            'event_type' => 'daily_checkin', 'ranking_eligible' => true, 'idempotency_key' => 'legacy-checkin',
+            'created_at' => '2026-11-27 18:30:00']);
         DB::table('issued_vouchers')->insert(['reward_claim_id' => $claim, 'code' => 'LEGACY', 'status' => 'available',
             'issued_at' => now(), 'expires_at' => now()->addDay()]);
         DB::table('referral_invites')->insert(['referrer_program_member_id' => $member, 'candidate_contact_hash' => 'legacy-hash',
@@ -32,8 +37,17 @@ class HaiPhaseTwoMigrationTest extends TestCase
         DB::table('notifications')->insert(['program_member_id' => $member, 'event_type' => 'legacy', 'channel' => 'in_app',
             'payload_json' => '{"private_file_key":"legacy"}', 'status' => 'delivered', 'scheduled_at' => now()]);
         $this->artisan('migrate', ['--path' => $phaseTwo])->assertSuccessful();
+        DB::table('users')->where('id', $user)->update(['gender' => 'male']);
+        $this->artisan('migrate', ['--path' => $requiredGender])->assertSuccessful();
         $this->assertDatabaseHas('reward_claims', ['id' => $claim, 'program_member_id' => $member, 'reward_id' => $reward, 'points_spent' => 10]);
-        $this->assertSame(-10, (int) DB::table('point_transactions')->sum('points_delta'));
+        $this->assertSame(0, (int) DB::table('point_transactions')->sum('points_delta'));
+        $this->assertSame('2026-11-28', DB::table('point_transactions')->where('idempotency_key', 'legacy-checkin')->value('ranking_date'));
+        $this->assertNull(DB::table('point_transactions')->where('idempotency_key', 'legacy-debit')->value('ranking_date'));
+        $this->assertTrue(Schema::hasColumn('users', 'gender'));
+        $this->assertFalse(collect(Schema::getColumns('users'))->firstWhere('name', 'gender')['nullable']);
+        $this->assertSame('male', DB::table('users')->where('id', $user)->value('gender'));
+        $this->assertTrue(Schema::hasIndex('weight_entries', ['program_member_id', 'measured_on'], 'unique'));
+        $this->assertFalse(Schema::hasIndex('weight_entries', 'weight_entries_program_member_id_measured_on_index'));
         $this->assertDatabaseCount('referral_candidates', 1);
         foreach (['rewards', 'reward_claims', 'issued_vouchers', 'referral_invites', 'notifications'] as $table) {
             $this->assertDatabaseCount($table, 1);

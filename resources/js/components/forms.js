@@ -40,7 +40,7 @@ export function mutationForm({ api, path, method = 'POST', fields = [], label = 
         if (busy || !form.reportValidity()) return;
         fields.forEach(({ input, error }) => { input.removeAttribute('aria-invalid'); error.hidden = true; });
         feedback.replaceChildren();
-        const values = Object.fromEntries(fields.map(({ name, input }) => [name, input.type === 'checkbox' ? input.checked : input.type === 'file' ? input.multiple ? [...input.files] : input.files[0] : input.value]));
+        const values = Object.fromEntries(fields.map(({ name, input }) => [name, input.tagName === 'FIELDSET' ? input.querySelector('input:checked')?.value ?? '' : input.type === 'checkbox' ? input.checked : input.type === 'file' ? input.multiple ? [...input.files] : input.files[0] : input.value]));
         let payload;
         try { payload = body ? body(values) : values; } catch (error) { feedback.append(el('p', { class: 'form-feedback', role: 'alert' }, error.message)); notify?.(error.message, 'error'); feedback.focus(); return; }
         if (confirm && !window.confirm(typeof confirm === 'function' ? confirm(values) : confirm)) return;

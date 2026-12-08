@@ -21,7 +21,7 @@ test('active registered credentials restore a Member session without approval st
     assert.equal(auth.getState().status, 'guest');
 });
 
-const registration = { name: '  Nama KOL  ', email: ' KOL@EXAMPLE.TEST ', phone: '081234567890', password: 'SyntheticPassword123!', password_confirmation: 'SyntheticPassword123!', initial_weight_kg: '63.25', initial_height_cm: '167.50' };
+const registration = { name: '  Nama KOL  ', email: ' KOL@EXAMPLE.TEST ', phone: '081234567890', password: 'SyntheticPassword123!', password_confirmation: 'SyntheticPassword123!', gender: 'female', initial_weight_kg: '63.25', initial_height_cm: '167.50' };
 
 test('password policy accepts eight characters and gives live policy and confirmation feedback', () => {
     for (const value of ['Aa1!aaa', 'aa1!aaaa', 'AA1!AAAA', 'Aa!!aaaa', 'Aa11aaaa', 'Aa11aaa ', 'Éa1!aaaa', 'Aa1!aaa\0', 'Aa1!' + 'é'.repeat(35)]) {
@@ -56,11 +56,13 @@ test('registration normalizes identity, preserves decimal precision and whitelis
     const payload = registrationPayload({ ...registration, role: 'operational_admin', consents: { program_terms: 'invented' } });
     assert.equal(payload.name, 'Nama KOL'); assert.equal(payload.email, 'kol@example.test');
     assert.equal(payload.initial_height_cm, '167.50');
+    assert.equal(payload.gender, 'female');
     assert.equal('role' in payload, false); assert.equal('consents' in payload, false);
     for (const phone of ['081234567', '6281234567', '0812345678901', '62812345678901']) assert.equal(registrationPayload({ ...registration, phone }).phone, phone);
 });
 
 test('registration rejects invalid phones, unsafe passwords and out-of-contract measurements', () => {
+    for (const gender of ['', null, 'other']) assert.throws(() => registrationPayload({ ...registration, gender }));
     for (const phone of ['abc', '+62812345678', '08123456', '08123456789012', '071234567890']) assert.throws(() => registrationPayload({ ...registration, phone }));
     for (const key of ['initial_weight_kg', 'initial_height_cm']) {
         for (const value of ['', 'NaN', 'Infinity', '-1', '1e2', '90.001', '9999']) assert.throws(() => registrationPayload({ ...registration, [key]: value }));

@@ -79,7 +79,7 @@ final class AccountDeletion
                 ->update(['candidate_contact_hash' => DB::raw('public_id'), 'contact_erased_at' => now()]);
 
             $user->forceFill(['name' => 'KOL Deleted '.$user->public_id, 'email' => $user->public_id.'@deleted.invalid',
-                'phone' => null, 'phone_e164' => null, 'gender' => null, 'display_name' => null,
+                'phone' => null, 'phone_e164' => null, 'display_name' => null,
                 'instagram_handle' => null, 'tiktok_handle' => null, 'email_verified_at' => null, 'phone_verified_at' => null,
                 'password' => Str::random(64), 'remember_token' => null, 'status' => 'deleted', 'deleted_at' => now(),
                 'auth_version' => $user->auth_version + 1])->save();

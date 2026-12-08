@@ -78,7 +78,7 @@
     .admin-brand { min-height: 72px; align-items: flex-start; gap: 10px; }
     .admin-brand .brand { font-size: 26px; line-height: 32px; }
     .admin-brand > span:last-child { font-size: 10px; padding-top: 10px; }
-    .admin-sidebar { position: sticky; top: 0; height: 100svh; min-height: 0; overflow-y: auto; }
+    .admin-sidebar { position: sticky; top: 0; height: 100svh; min-height: 0; overflow-x: hidden; overflow-y: auto; }
     .admin-nav { padding-top: 0; gap: 4px; }
     .admin-nav a { min-height: 44px; height: auto; padding: 10px 12px; font-size: 13px; }
     .dashboard-columns { grid-template-columns: minmax(0,640fr) minmax(0,456fr); }
@@ -453,7 +453,7 @@
     }
     .participation-toolbar > .field:first-child { flex: 0 1 300px; }
     :is(.participation-toolbar,.dashboard-trend-heading) .participation-status { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); flex: 0 0 auto; gap: 0; margin-left: auto; padding: 4px; border-radius: 14px; background: var(--hai-color-segment); }
-    .admin-shell .participation-status > .button { position: relative; min-width: 96px; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 11px; background: transparent; color: var(--hai-color-text-secondary); font-size: 13px; box-shadow: none; }
+    .admin-shell .participation-status > .button { position: relative; min-width: 96px; min-height: 44px; padding: 6px 14px; border: 0; border-radius: 11px; background: transparent; color: var(--hai-color-text-secondary); font-size: 13px; box-shadow: none; }
     .participation-status > .button::before { content: ''; position: absolute; inset: -4px 0; }
     .admin-shell .participation-status > .button[aria-pressed='true'] { background: var(--hai-color-surface-card); color: var(--hai-color-text-primary); font-weight: 700; box-shadow: 0 1px 3px rgb(130 59 34 / 8%); }
     .admin-shell .participation-status > .button[aria-pressed='false']:hover { background: var(--hai-color-surface-selected); color: var(--hai-color-action-primary); }
