@@ -72,7 +72,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::get('/programs', [MemberProgramController::class, 'index']);
 
             Route::prefix('programs/{membership}')
-                ->middleware([RequireMemberConsent::class.':program_terms', RequireEnrollmentReady::class])->group(function (): void {
+                ->middleware([RequireMemberConsent::class . ':program_terms', RequireEnrollmentReady::class])->group(function (): void {
                     Route::get('/home', [MemberProgramController::class, 'home']);
                     Route::post('/checkins', [MemberProgramController::class, 'checkin']);
                     Route::get('/agreements', [MemberProgramController::class, 'agreements']);
@@ -80,25 +80,25 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
                     Route::post('/agreements/{agreement}/acceptance', [AgreementController::class, 'accept']);
                     Route::get('/wallet', [PointWalletController::class, 'memberShow']);
                     Route::get('/leaderboard', [LeaderboardController::class, 'memberShow']);
-                    Route::get('/rewards', [RewardController::class, 'memberIndex'])->middleware(RequirePhaseTwo::class.':rewards');
-                    Route::middleware(RequirePhaseTwo::class.':redemptions')->group(function (): void {
+                    Route::get('/rewards', [RewardController::class, 'memberIndex'])->middleware(RequirePhaseTwo::class . ':rewards');
+                    Route::middleware(RequirePhaseTwo::class . ':redemptions')->group(function (): void {
                         Route::get('/reward-claims', [RewardClaimController::class, 'memberIndex']);
                         Route::get('/reward-claims/{claim}', [RewardClaimController::class, 'memberShow']);
                         Route::post('/reward-claims', [RewardClaimController::class, 'store'])->middleware('throttle:hai-phase2-writes');
                         Route::post('/reward-claims/{claim}/cancellation', [RewardClaimController::class, 'cancel'])->middleware('throttle:hai-phase2-writes');
                     });
-                    Route::middleware(RequirePhaseTwo::class.':vouchers')->group(function (): void {
+                    Route::middleware(RequirePhaseTwo::class . ':vouchers')->group(function (): void {
                         Route::get('/vouchers', [VoucherController::class, 'memberIndex']);
                         Route::get('/vouchers/{voucher}', [VoucherController::class, 'memberShow']);
                     });
-                    Route::middleware(RequirePhaseTwo::class.':referrals')->group(function (): void {
+                    Route::middleware(RequirePhaseTwo::class . ':referrals')->group(function (): void {
                         Route::post('/referral-code', [ReferralController::class, 'code'])->middleware('throttle:hai-phase2-writes');
                         Route::get('/referrals', [ReferralController::class, 'memberIndex']);
                         Route::get('/referrals/{referral}', [ReferralController::class, 'memberShow']);
                         Route::post('/referrals', [ReferralController::class, 'store'])->middleware('throttle:hai-phase2-writes');
                         Route::post('/referrals/{referral}/resubmission', [ReferralController::class, 'resubmit'])->middleware('throttle:hai-phase2-writes');
                     });
-                    Route::middleware(RequirePhaseTwo::class.':notifications')->group(function (): void {
+                    Route::middleware(RequirePhaseTwo::class . ':notifications')->group(function (): void {
                         Route::get('/notifications', [InAppNotificationController::class, 'index']);
                         Route::patch('/notifications/read-all', [InAppNotificationController::class, 'readAll'])->middleware('throttle:hai-phase2-writes');
                         Route::patch('/notifications/{notification}', [InAppNotificationController::class, 'update'])->middleware('throttle:hai-phase2-writes');
@@ -106,7 +106,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
                         Route::patch('/notification-preferences', [InAppNotificationController::class, 'updatePreferences'])->middleware('throttle:hai-phase2-writes');
                     });
 
-                    Route::middleware(RequireMemberConsent::class.':progress_data')->group(function (): void {
+                    Route::middleware(RequireMemberConsent::class . ':progress_data')->group(function (): void {
                         Route::get('/initial-measurements', [RegistrationController::class, 'measurements']);
                         Route::patch('/{kind}/{entry}', [PrivacyController::class, 'update'])->whereIn('kind', ['weights', 'activities', 'photos']);
                         Route::get('/weights', [TrackerController::class, 'weights']);
@@ -141,23 +141,23 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::post('/program-members/{programMember}/agreements', [AgreementController::class, 'store'])->middleware('throttle:hai-uploads');
             Route::post('/program-members/{programMember}/point-transactions/{transaction}/reversal', [PointWalletController::class, 'reverse']);
             Route::post('/mission-assignments/{assignment}/cancellation', [OperationalMissionController::class, 'cancel']);
-            Route::middleware(RequirePhaseTwo::class.':referrals')->group(function (): void {
+            Route::middleware(RequirePhaseTwo::class . ':referrals')->group(function (): void {
                 Route::get('/referrals', [ReferralController::class, 'index']);
                 Route::get('/referrals/{referral}', [ReferralController::class, 'show']);
                 Route::get('/referrals/{referral}/candidate', [ReferralController::class, 'candidate']);
                 Route::post('/referrals/{referral}/review', [ReferralController::class, 'review'])->middleware('throttle:hai-phase2-writes');
             });
-            Route::middleware(RequirePhaseTwo::class.':vouchers')->group(function (): void {
+            Route::middleware(RequirePhaseTwo::class . ':vouchers')->group(function (): void {
                 Route::get('/vouchers', [VoucherController::class, 'index']);
                 Route::get('/vouchers/{voucher}', [VoucherController::class, 'show']);
                 Route::post('/vouchers/{voucher}/verification', [VoucherController::class, 'verify'])->middleware('throttle:hai-phase2-writes');
             });
-            Route::middleware(RequirePhaseTwo::class.':redemptions')->group(function (): void {
+            Route::middleware(RequirePhaseTwo::class . ':redemptions')->group(function (): void {
                 Route::get('/reward-claims', [RewardClaimController::class, 'index']);
                 Route::get('/reward-claims/{claim}', [RewardClaimController::class, 'show']);
                 Route::post('/reward-claims/{claim}/transitions', [RewardClaimController::class, 'transition'])->middleware('throttle:hai-phase2-writes');
             });
-            Route::middleware(RequirePhaseTwo::class.':rewards')->group(function (): void {
+            Route::middleware(RequirePhaseTwo::class . ':rewards')->group(function (): void {
                 Route::get('/rewards', [RewardController::class, 'index']);
                 Route::post('/rewards', [RewardController::class, 'store'])->middleware('throttle:hai-phase2-writes');
                 Route::get('/rewards/{reward}', [RewardController::class, 'show']);
