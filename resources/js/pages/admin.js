@@ -90,7 +90,8 @@ function accountToggle(api, member, signal, refresh) {
             toggle.disabled = !!error.committed;
         }
     });
-    return toggle;
+    return el('div', { class: 'kol-status-cell' }, toggle,
+        el('span', { class: `kol-state kol-state--${inactive ? 'inactive' : 'active'}` }, inactive ? 'Inactive' : 'Active'));
 }
 
 export function adminMembers(context) {

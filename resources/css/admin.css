@@ -427,7 +427,11 @@
     .kol-tabs a[aria-current='page'] { color: var(--hai-color-action-primary); border-bottom-color: var(--hai-color-action-primary); }
     .kol-filters .field:last-child { flex: 0 1 200px; }
     .kol-filters .field:last-child select { min-height: 44px; }
-    .kol-status-cell { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+    .kol-status-cell { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .kol-state { display: inline-flex; align-items: center; gap: 6px; min-width: 62px; font-size: 12px; font-weight: 600; line-height: 16px; }
+    .kol-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .kol-state--active { color: var(--hai-color-status-approval-action); }
+    .kol-state--inactive { color: var(--hai-color-text-secondary); }
     .kol-status-stack { display: grid; gap: 4px; }
     .kol-status-stack small { color: var(--hai-color-text-secondary); font-size: 12px; }
     .kol-switch { position: relative; width: 44px; min-width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--hai-color-border-control); cursor: pointer; transition: background .15s; }
@@ -511,15 +515,17 @@
     .points-ranking-card .leaderboard-medal--table { width: auto; min-width: 56px; height: 30px; gap: 4px; padding: 0 10px; color: #fff; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .points-ranking-card .leaderboard-medal--table .icon { width: 16px; height: 16px; }
     .points-ranking-card .leaderboard-rank-number { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--hai-color-text-secondary); }
-    .admin-shell .kol-list .table-scroll[data-columns='8'] table { min-width: 960px; }
+    .admin-shell .kol-list .table-scroll[data-columns='8'] table { min-width: 1020px; }
     .kol-list th, .kol-list td { padding-inline: 12px; }
-    .kol-list td { padding-block: 6px; }
+    .kol-list td { padding-block: 12px; vertical-align: middle; }
+    .kol-list td:nth-child(n+4):not(:nth-child(5)) { white-space: nowrap; }
     .kol-list th:first-child, .kol-list td:first-child { width: 40px; text-align: center; }
     .kol-list th:nth-child(2) { min-width: 170px; }
     .kol-list th:nth-child(3) { min-width: 155px; }
     .kol-list th:nth-child(4), .kol-list th:nth-child(6) { min-width: 90px; }
     .kol-list th:nth-child(5) { min-width: 150px; }
-    .kol-list th:nth-child(7) { min-width: 110px; }
+    .kol-list th:nth-child(7) { min-width: 150px; }
+    .kol-list th:nth-child(8), .kol-list td:nth-child(8) { width: 72px; text-align: center; }
     .kol-list tbody tr:nth-child(even) { background: var(--hai-color-surface-ops); }
     .kol-list tbody tr:hover { background: var(--hai-color-surface-subtle); }
     .mission-list .mission-title-link { font-weight: 700; overflow-wrap: anywhere; }
@@ -549,7 +555,7 @@
     .kol-progress strong { font-weight: 600; }
     .kol-progress small { color: var(--hai-color-text-secondary); font-size: 11px; }
     .admin-page--members .kol-list td:nth-child(4) { font-variant-numeric: tabular-nums; }
-    .kol-period { display: grid; gap: 4px; min-width: 140px; }
+    .kol-period { display: grid; gap: 4px; min-width: 140px; white-space: nowrap; }
     .kol-period small, .unavailable-value { color: var(--hai-color-text-secondary); font-size: 11px; }
     .kol-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 20px; }
     .kol-pagination p { margin-right: auto; font-size: 12px; color: var(--hai-color-text-secondary); }
