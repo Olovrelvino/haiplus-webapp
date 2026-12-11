@@ -7,9 +7,9 @@ export function programPage({ api, notifications, role, params, path, signal, re
     const member = role === 'member';
     const prefix = member ? '/member' : '/admin';
     return remotePanel(async () => {
-        const programs = await api.request(`${prefix}/programs?page=${params.get('program_page') ?? 1}`, { signal });
-        const policies = member ? (await api.request('/member/consents', { signal })).data : [];
-        return { programs, policies };
+        const [programs, consents] = await Promise.all([api.request(`${prefix}/programs?page=${params.get('program_page') ?? 1}`, { signal }),
+            member ? api.request('/member/consents', { signal }) : null]);
+        return { programs, policies: consents?.data ?? [] };
     }, ({ programs, policies }) => {
         const key = member ? 'membership' : 'program';
         const selected = programs.data.find((program) => program.id === params.get(key))

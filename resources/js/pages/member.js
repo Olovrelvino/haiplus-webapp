@@ -164,14 +164,6 @@ export function profilePage(context) {
     }
     if (path === '/member/profile/data-rights') return [
         selected ? privacyPanel(context) : registrationMeasurements(context),
-        privacyAction({ signal, type: 'delete_account',
-            description: 'Hapus akun, nama, kontak, dan berkas Anda tanpa persetujuan Admin. Gender serta histori laporan dan transaksi tetap tersimpan pada referensi akun tanpa nama dan kontak.',
-            confirm: 'Hapus akun secara permanen? Nama, kontak, dan berkas Anda akan dihapus. Gender serta histori laporan dan transaksi tetap tersimpan pada referensi akun tanpa nama dan kontak. Seluruh sesi diakhiri dan akun ini tidak dapat digunakan kembali.',
-            run: async () => {
-                await api.request('/member/account', { method: 'DELETE', signal });
-                location.replace('/login');
-                return 'Akun berhasil dihapus.';
-            } }),
     ];
     if (path === '/member/profile/privacy') return privacySettings(context);
     return remotePanel(() => api.request('/member/profile', { signal }), ({ data }) => [
@@ -222,17 +214,16 @@ function privacyPanel({ api, base, signal }) {
 }
 
 function privacyAction({ signal, type, description, confirm, run }) {
-    const destructive = type === 'delete_account';
-    const label = destructive ? 'Hapus Akun' : 'Ekspor Data';
+    const label = 'Ekspor Data';
     const titleId = `privacy-${type}-title`;
     const descriptionId = `privacy-${type}-description`;
     const feedback = el('p', { hidden: true, 'aria-live': 'polite' });
     const cancel = button('Batal', () => dialog.close(), 'secondary');
-    const approve = button(destructive ? 'Hapus Akun' : 'Unduh CSV', async () => {
+    const approve = button('Unduh CSV', async () => {
         if (control.disabled) return;
         dialog.close();
         control.disabled = true;
-        control.textContent = destructive ? 'Menghapus…' : 'Menyiapkan CSV…';
+        control.textContent = 'Menyiapkan CSV…';
         card.setAttribute('aria-busy', 'true');
         feedback.hidden = true;
         try {
@@ -245,7 +236,7 @@ function privacyAction({ signal, type, description, confirm, run }) {
         } catch (error) {
             if (signal?.aborted) return;
             feedback.className = 'form-feedback';
-            feedback.textContent = `${destructive ? 'Akun belum dapat dihapus.' : 'CSV belum dapat diunduh.'} Coba lagi.${error.retryAfter ? ` Tunggu ${error.retryAfter} detik.` : ''}`;
+            feedback.textContent = `CSV belum dapat diunduh. Coba lagi.${error.retryAfter ? ` Tunggu ${error.retryAfter} detik.` : ''}`;
             feedback.hidden = false;
             showToast(feedback.textContent, 'error');
         } finally {
@@ -253,14 +244,14 @@ function privacyAction({ signal, type, description, confirm, run }) {
             control.disabled = false;
             control.textContent = label;
         }
-    }, destructive ? 'danger' : 'primary');
+    }, 'primary');
     const dialog = el('dialog', { class: 'auth-dialog privacy-dialog', 'aria-labelledby': titleId, 'aria-describedby': descriptionId },
-        el('h2', { id: titleId }, destructive ? 'Konfirmasi penghapusan' : 'Konfirmasi ekspor'), el('p', { id: descriptionId }, confirm), cancel, approve);
-    const control = button(label, () => { dialog.showModal(); cancel.focus(); }, destructive ? 'danger' : 'primary');
+        el('h2', { id: titleId }, 'Konfirmasi ekspor'), el('p', { id: descriptionId }, confirm), cancel, approve);
+    const control = button(label, () => { dialog.showModal(); cancel.focus(); }, 'primary');
     dialog.addEventListener('close', () => { if (!signal?.aborted) control.focus(); });
     signal?.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, { once: true });
-    const card = el('section', { class: `panel stack privacy-action${destructive ? ' privacy-action--danger' : ''}` },
-        el('span', { class: 'entry-icon' }, icon(destructive ? 'trash' : 'file-download')),
-        el('h2', {}, destructive ? 'Hapus Akun' : 'Ekspor Data Pribadi'), el('p', {}, description), control, feedback, dialog);
+    const card = el('section', { class: 'panel stack privacy-action' },
+        el('span', { class: 'entry-icon' }, icon('file-download')),
+        el('h2', {}, 'Ekspor Data Pribadi'), el('p', {}, description), control, feedback, dialog);
     return card;
 }

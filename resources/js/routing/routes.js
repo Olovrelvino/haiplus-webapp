@@ -10,7 +10,7 @@ export const memberProfileRoutes = [
     { path: '/member/profile/edit', title: 'Edit Profil', description: 'Nama lengkap, nomor HP, dan gender', icon: 'profile', role: 'member' },
     { path: '/member/profile/social', title: 'Akun Sosial Media', description: 'Username Instagram dan TikTok', icon: 'instagram', role: 'member' },
     { path: '/member/profile/privacy', title: 'Privasi & Persetujuan', description: 'Kebijakan dan agreement program', icon: 'shield', role: 'member' },
-    { path: '/member/profile/data-rights', title: 'Hak Data Pribadi', description: 'Ekspor data pribadi dan hapus akun', icon: 'lock', role: 'member' },
+    { path: '/member/profile/data-rights', title: 'Hak Data Pribadi', description: 'Ekspor data pribadi', icon: 'lock', role: 'member' },
 ];
 
 export const memberNotificationRoute = { path: '/member/notifications', title: 'Notifikasi', icon: 'bell', role: 'member' };

@@ -59,7 +59,7 @@ export function roleLayout({ user, route, content, onLogout, notifications, sign
             logout.replaceChildren(icon('log-out'), el('span', {}, 'Keluar Akun'));
             main.append(el('div', { class: 'profile-logout' }, logout));
         }
-        return el('div', { class: 'member-shell member-app' }, main, navigation(memberRoutes,
+        return el('div', { class: `member-shell member-app${route.path === '/member/notifications' ? '' : ' member-app--white'}` }, main, navigation(memberRoutes,
             route.path === '/member/leaderboard' ? '/member/rewards' : route.path, 'member-nav', params));
     }
 

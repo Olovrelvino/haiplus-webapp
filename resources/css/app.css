@@ -194,7 +194,7 @@
     .admin-sidebar { min-height: 100svh; border-bottom: 0; border-right: 1px solid var(--hai-color-border-subtle); display: flex; flex-direction: column; }
     .admin-brand { padding: var(--hai-space-8) var(--hai-space-12); }
     .admin-menu summary { display: none; }
-    .admin-account { margin-top: auto; display: grid; padding: var(--hai-space-12); background: var(--hai-color-surface-subtle); border-radius: var(--hai-radius-card); }
+    .admin-account { margin-top: auto; display: block; }
     .admin-shell > .page-content { padding: var(--hai-space-32); }
 }
 
@@ -202,3 +202,14 @@
     .button { transition: background-color 120ms ease, color 120ms ease, transform 120ms ease; }
     .button:active:not(:disabled) { transform: translateY(1px); }
 }
+@layer components {
+    .skeleton { display: grid; gap: var(--hai-space-12); padding: var(--hai-space-16) 0; }
+    .skeleton > .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .skeleton-line { display: block; height: 14px; border-radius: 7px; background: var(--hai-color-segment); }
+    .skeleton-line--title { width: 45%; height: 18px; }
+    .skeleton-line--short { width: 65%; }
+    @media (prefers-reduced-motion: no-preference) {
+        .skeleton-line { background: linear-gradient(90deg, var(--hai-color-segment) 25%, var(--hai-color-surface-canvas) 50%, var(--hai-color-segment) 75%); background-size: 200% 100%; animation: skeleton-shimmer 1.4s ease-in-out infinite; }
+    }
+}
+@keyframes skeleton-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }

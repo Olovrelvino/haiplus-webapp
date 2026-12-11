@@ -265,8 +265,8 @@
     .mission-detail-page { position: relative; padding-top: 24px; }
     .mission-detail-page > h1 { text-align: center; font: var(--hai-font-title); min-height: 30px; }
     .mission-detail-page > .async-panel { margin-top: 16px; }
-    .member-page.mission-detail-page .mission-back { position: absolute; top: 14px; left: 16px; width: 44px; height: 44px; padding: 0; font-size: 0; border-radius: 50%; border-color: var(--hai-color-border-subtle); z-index: 1; }
-    .mission-back::before { content: '\2039'; font-size: 28px; line-height: 1; }
+    .member-page.mission-detail-page .mission-back { position: absolute; top: 14px; left: 16px; width: 44px; height: 44px; padding: 0; font-size: 0; overflow: hidden; border-radius: 50%; border-color: var(--hai-color-border-subtle); z-index: 1; }
+    .mission-back::before { content: ''; position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; border-radius: 1px; transform: translate(calc(-50% + 3px), -50%) rotate(45deg); }
     .mission-detail-page .panel:has(.preserve-lines) > p { line-height: 1.6; }
     .mission-detail-page .panel:has(> .feature-form) { gap: 16px; }
 }
@@ -315,25 +315,25 @@
     .leaderboard-open .icon { flex: none; width: 16px; height: 16px; }
     .leaderboard-open:hover { text-decoration: underline; text-underline-offset: 3px; }
     .leaderboard-open:focus-visible { outline: 2px solid var(--hai-color-focus-ring); outline-offset: 2px; }
-    .leaderboard-podium-card { display: grid; gap: 8px; margin-top: 2px; padding: 16px 18px 10px; min-height: 176px; border-radius: 20px; background: var(--hai-color-surface-outer); }
+    .leaderboard-podium-card { display: grid; gap: 14px; margin-top: 2px; padding: 22px 12px 16px; min-height: 232px; align-content: space-between; border-radius: 20px; background: var(--hai-color-surface-outer); }
     .leaderboard-podium { display: flex; justify-content: center; align-items: start; gap: 0; margin: 0; padding: 0; list-style: none; }
-    .leaderboard-podium li { display: flex; flex-direction: column; align-items: center; position: relative; flex: 1; min-width: 0; margin-top: 12px; text-align: center; }
+    .leaderboard-podium li { display: flex; flex-direction: column; align-items: center; position: relative; flex: 1; min-width: 0; margin-top: 18px; padding-inline: 4px; text-align: center; }
     .leaderboard-podium li[data-place='1'] { order: 2; margin-top: 0; }
     .leaderboard-podium li[data-place='2'] { order: 1; }
     .leaderboard-podium li[data-place='3'] { order: 3; }
-    .leaderboard-podium .avatar { width: 50px; height: 50px; font-size: 20px; font-weight: 700; background: var(--hai-color-surface-card); }
-    .leaderboard-podium [data-place='1'] .avatar { width: 60px; height: 60px; font-size: 24px; background: var(--hai-color-accent-peach); }
+    .leaderboard-podium .avatar { width: 44px; height: 44px; font-size: 17px; font-weight: 700; background: var(--hai-color-surface-card); }
+    .leaderboard-podium [data-place='1'] .avatar { width: 54px; height: 54px; font-size: 21px; background: var(--hai-color-accent-peach); }
     .leaderboard-medal { display: inline-flex; align-items: center; justify-content: center; gap: 1px; width: 40px; height: 30px; border: 1px solid var(--hai-color-surface-card); border-radius: 999px; }
     .leaderboard-medal .icon { flex: none; width: 18px; height: 18px; }
     .leaderboard-medal[data-rank='1'] { background: #A86F1D; color: white; }
     .leaderboard-medal[data-rank='2'] { background: #797F89; color: white; }
     .leaderboard-medal[data-rank='3'] { background: #A86949; color: white; }
-    .leaderboard-podium li > .leaderboard-medal { position: absolute; top: 36px; }
-    .leaderboard-podium li[data-place='1'] > .leaderboard-medal { top: 46px; }
-    .leaderboard-podium li > span:not(.avatar) { max-width: 100%; margin-top: 26px; font-size: 13px; line-height: 16px; font-weight: 700; overflow-wrap: anywhere; }
-    .leaderboard-podium li[data-place='1'] > span:not(.avatar) { margin-top: 24px; }
-    .leaderboard-podium li > b { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--hai-color-action-primary); }
-    .leaderboard-podium-card > p { font-size: 11px; line-height: 16px; text-align: center; color: var(--hai-color-text-secondary); }
+    .leaderboard-podium li > .leaderboard-medal { position: absolute; top: 32px; width: 36px; height: 26px; font-size: 12px; }
+    .leaderboard-podium li[data-place='1'] > .leaderboard-medal { top: 42px; }
+    .leaderboard-podium li > span:not(.avatar) { max-width: 100%; margin-top: 22px; font-size: 12px; line-height: 16px; font-weight: 700; overflow-wrap: anywhere; }
+    .leaderboard-podium li[data-place='1'] > span:not(.avatar) { margin-top: 22px; }
+    .leaderboard-podium li > b { margin-top: 4px; font-size: 11px; line-height: 16px; color: var(--hai-color-action-primary); }
+    .leaderboard-podium-card > p { padding-top: 10px; border-top: 1px solid rgb(130 59 34 / 12%); font-size: 11px; line-height: 16px; text-align: center; color: var(--hai-color-text-secondary); }
     .leaderboard-list { padding: 0; margin: 0; list-style: none; background: var(--hai-color-surface-card); border: 1px solid var(--hai-color-border-subtle); border-radius: 18px; overflow: hidden; }
     .leaderboard-list li { display: grid; grid-template-columns: 22px 36px minmax(0,1fr) auto; align-items: center; gap: 10px; min-height: 60px; padding: 10px 16px; border-bottom: 1px solid var(--hai-color-border-subtle); font-size: 14px; line-height: 18px; }
     .leaderboard-list li:last-child { border: 0; }
@@ -471,7 +471,7 @@
     .registration-step h2 { font: var(--hai-font-heading-3); }
     .registration-dialog .check-field { align-items: flex-start; min-height: 44px; }
     .registration-dialog .privacy-document ol { padding-inline-start: 20px; }
-    body:has(.member-app) > .flow-toast { bottom: calc(92px + env(safe-area-inset-bottom,0px)); }
+    body > .flow-toast--member { bottom: calc(92px + env(safe-area-inset-bottom,0px)); }
 }
 
 @layer member {
@@ -543,7 +543,7 @@
     .ledger-entry .entry-icon { width: 36px; height: 36px; }
     .ledger-entry p { font-size: 12px; line-height: 1.5; }
     .ledger-entry .status { max-width: 100%; }
-    body:has(.member-app) > .flow-toast { right: max(16px, calc((100vw - var(--hai-layout-member-max)) / 2 + 16px)); width: min(360px, calc(100% - 32px)); }
+    body > .flow-toast--member { right: max(16px, calc((100vw - var(--hai-layout-member-max)) / 2 + 16px)); width: min(360px, calc(100% - 32px)); }
 }
 
 @layer member {
@@ -626,14 +626,10 @@
     .privacy-action { min-width: 0; align-content: start; }
     .privacy-action > p { overflow-wrap: anywhere; }
     .privacy-action > .button { margin-top: auto; width: 100%; }
-    .privacy-action--danger > .entry-icon { color: var(--hai-color-status-error-text); background: var(--hai-color-status-error-bg); }
     .member-app .auth-dialog { max-width: min(calc(100% - 32px), calc(var(--hai-layout-member-max) - 32px)); max-height: calc(100dvh - var(--hai-space-32) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: var(--hai-space-16); overflow-wrap: anywhere; }
 }
 
 @layer components {
-    .privacy-actions .button--danger, .privacy-dialog .button--danger { color: var(--hai-color-status-error-text); background: var(--hai-color-status-error-bg); border-color: var(--hai-color-status-error-text); }
-    .privacy-actions .button--danger:hover, .privacy-dialog .button--danger:hover { color: var(--hai-color-surface-card); background: var(--hai-color-status-error-text); }
-    .privacy-actions .button--danger:disabled { color: var(--hai-color-text-secondary); background: var(--hai-color-action-disabled-bg); border-color: var(--hai-color-border-control); }
 }
 
 @layer components {
@@ -672,4 +668,88 @@
         .latest-weight > .stack { max-width: none; }
         .photo-gallery-grid { gap: 8px; }
     }
+}
+@layer member {
+    .mission-richtext { display: grid; gap: var(--hai-space-12); overflow-wrap: anywhere; line-height: 1.6; }
+    .mission-richtext p { margin: 0; }
+    .mission-richtext-heading { margin: var(--hai-space-8) 0 0; font: var(--hai-font-title); }
+    .mission-bullets { display: grid; gap: var(--hai-space-8); margin: 0; padding-left: 1.4rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .mission-bullets li { padding-left: var(--hai-space-4); }
+    .mission-bullets li::marker { color: var(--hai-color-action-primary); font-weight: 700; }
+    .mission-checklist { padding: var(--hai-space-12) var(--hai-space-12) var(--hai-space-12) 2.2rem; background: var(--hai-color-surface-subtle); border-radius: var(--hai-radius-card); }
+    .mission-detail-page .field input[type=file]::file-selector-button { margin-right: var(--hai-space-12); padding: var(--hai-space-8) var(--hai-space-12); border: 1px solid var(--hai-color-border-subtle); border-radius: 999px; background: var(--hai-color-surface-subtle); color: var(--hai-color-text-primary); font: var(--hai-font-button); cursor: pointer; }
+    .screenshot-counter { margin: 0; font: var(--hai-font-label); color: var(--hai-color-text-secondary); }
+    .screenshot-previews { display: grid; gap: var(--hai-space-8); margin: 0; padding: 0; list-style: none; }
+    .screenshot-previews:empty { display: none; }
+    .screenshot-preview { display: grid; grid-template-columns: 88px minmax(0,1fr) 44px; align-items: center; gap: var(--hai-space-12); padding: var(--hai-space-8); border: 1px solid var(--hai-color-border-subtle); border-radius: 12px; background: var(--hai-color-surface-card); }
+    .screenshot-preview img { width: 88px; height: 120px; object-fit: contain; border-radius: 8px; background: var(--hai-color-surface-subtle); }
+    .screenshot-preview div { display: grid; min-width: 0; gap: 2px; }
+    .screenshot-preview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--hai-font-label); }
+    .screenshot-preview span { font-size: 12px; color: var(--hai-color-text-secondary); }
+    .screenshot-remove { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+    .submission-card { display: grid; gap: var(--hai-space-12); padding: var(--hai-space-16); border: 1px solid var(--hai-color-border-subtle); border-radius: var(--hai-radius-card); background: var(--hai-color-surface-card); min-width: 0; }
+    .submission-card + .submission-card { margin-top: var(--hai-space-12); }
+    .submission-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--hai-space-12); }
+    .submission-card-header > div { display: grid; gap: 2px; min-width: 0; }
+    .submission-card time, .submission-review-heading time { font-size: 12px; color: var(--hai-color-text-secondary); }
+    .submission-screenshots { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,132px),1fr)); gap: var(--hai-space-12); }
+    .submission-screenshot { display: grid; gap: var(--hai-space-8); align-content: start; min-width: 0; }
+    .submission-screenshot { position: relative; }
+    .submission-screenshot > .stack:last-child { position: absolute; right: var(--hai-space-8); bottom: var(--hai-space-8); gap: 0; }
+    .member-page .submission-screenshot .submission-download { width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; color: var(--hai-color-text-primary); background: rgb(255 255 255 / 92%); box-shadow: 0 1px 4px rgb(66 43 35 / 28%); backdrop-filter: blur(4px); }
+    .member-page .submission-screenshot .submission-download .icon { width: 16px; height: 16px; }
+    .member-page .submission-screenshot .submission-download:hover { color: var(--hai-color-action-primary); background: #fff; }
+    .submission-screenshot .review-image-trigger { width: 100%; height: auto; padding: 0; background: var(--hai-color-surface-subtle); }
+    .submission-screenshot .review-image-trigger > .private-image { width: 100%; height: auto; max-height: 280px; object-fit: contain; }
+    .member-page .review-image-dialog { width: min(900px, calc(100% - 32px)); padding: 16px; }
+    .member-page .review-image-dialog > .button { display: flex; width: 36px; min-width: 36px; min-height: 36px; height: 36px; margin: 0 0 var(--hai-space-8) auto; padding: 0; border-radius: 50%; }
+    .member-page .review-image-dialog > .private-image { width: 100%; height: auto; max-height: 75dvh; object-fit: contain; }
+    .submission-reviews { display: grid; gap: var(--hai-space-8); padding-top: var(--hai-space-12); border-top: 1px solid var(--hai-color-border-subtle); }
+    .submission-review-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hai-space-8); }
+    .submission-reviews .review-note { display: grid; gap: var(--hai-space-8); }
+    .submission-reviews p, .submission-pending { margin: 0; line-height: 1.5; }
+    .submission-pending { font-size: 12px; color: var(--hai-color-text-secondary); }
+}
+/* MEMBER THEME (experiment): white page, cream components on Home, Tracker, Missions (+detail), Rewards (+detail, leaderboard) and Profile (+subpages).
+   Cream = --hai-color-surface-canvas. Every hover/pressed state uses one pair: peach (--hai-color-surface-selected) then deeper cream (--hai-color-surface-outer).
+   Delete this whole block to restore the original colours. */
+@layer member {
+    .member-app--white { background: #fff; }
+    :is(.member-page--home, .member-page--tracker, .member-page--missions, .member-page--rewards, .member-page--leaderboard, .member-page--profile, .profile-subpage) { --hai-color-surface-card: var(--hai-color-surface-canvas); }
+    :is(.member-page--home, .member-page--tracker, .member-page--missions, .member-page--rewards, .member-page--leaderboard, .member-page--profile, .profile-subpage) :is(.profile-menu-link, .activity-history-link, .weight-history-link, .feature-disclosure > summary, .icon-action, .member-back):hover { background: var(--hai-color-surface-selected); }
+    :is(.member-page--home, .member-page--tracker, .member-page--missions, .member-page--rewards, .member-page--leaderboard, .member-page--profile, .profile-subpage) :is(.profile-menu-link, .activity-history-link, .weight-history-link, .feature-disclosure > summary, .icon-action, .member-back):active { background: var(--hai-color-surface-outer); }
+}
+/* TRACKER ACCENT (experiment): deep terracotta + gradients on the Tracker page only. Delete this block to restore the previous look. */
+@layer member {
+    :is(.member-page--tracker, .member-page--rewards) { --tracker-terracotta: linear-gradient(135deg, #b4532f 0%, #8a3a20 100%); --tracker-terracotta-shadow: 0 4px 12px rgb(138 58 32 / 28%); --tracker-cream: linear-gradient(160deg, #fff7ec 0%, #ffe4b8 100%); }
+    .member-page--tracker .tracker-tabs { background: linear-gradient(135deg, #fff1dd 0%, #f6dcb8 100%); }
+    .member-page--tracker .tracker-tabs .button[aria-current], .member-page--tracker .tracker-tabs .button[aria-current]:hover { background: var(--tracker-terracotta); color: #fff; border-color: transparent; box-shadow: var(--tracker-terracotta-shadow); }
+    .member-page--tracker .tracker-banner { border: 0; background: var(--tracker-terracotta); color: #fff; box-shadow: var(--tracker-terracotta-shadow); }
+    .member-page--tracker .tracker-banner > .icon { box-sizing: border-box; width: 40px; height: 40px; padding: 8px; border-radius: 12px; background: rgb(255 255 255 / 18%); color: #fff; }
+    .member-page--tracker .tracker-banner h2 { color: #fff; }
+    .member-page--tracker .tracker-banner p { color: rgb(255 255 255 / 88%); }
+    .member-page--tracker .latest-weight { border: 1px solid #f1d3a4; background: var(--tracker-cream); }
+    .member-page--tracker .latest-weight .metric { color: #8a3a20; }
+    .member-page--tracker .tracker-create--weights > summary { background: var(--tracker-terracotta); box-shadow: var(--tracker-terracotta-shadow); }
+    .member-page--tracker .tracker-create--weights > summary:hover { background: linear-gradient(135deg, #9c4626 0%, #73311a 100%); }
+    .member-page--tracker :is(.activity-choices .icon, .entry-icon) { background: var(--tracker-terracotta); color: #fff; }
+    .member-page--tracker .activity-choices .button:hover { border-color: #b4532f; }
+    .member-page--tracker .photo-choices .icon { color: #b4532f; }
+    .member-page--tracker .photo-choices .button { background: var(--tracker-cream); border-color: #d9a77f; }
+}
+/* REWARDS ACCENT (experiment): same terracotta + gradient pattern as Tracker, on Rewards and its Riwayat (ledger). Delete this block to restore the previous look. */
+@layer member {
+    .member-page--rewards .tabs { background: linear-gradient(135deg, #fff1dd 0%, #f6dcb8 100%); }
+    .member-page--rewards .tabs .button[aria-current], .member-page--rewards .tabs .button[aria-current]:hover { background: var(--tracker-terracotta); color: #fff; border-color: transparent; box-shadow: var(--tracker-terracotta-shadow); }
+    .member-page--rewards .wallet-card, .member-page--rewards .ledger-balance { border: 0; color: #fff; background: radial-gradient(circle at 90% 18%, rgb(255 213 151 / 22%), transparent 52%), var(--tracker-terracotta); box-shadow: var(--tracker-terracotta-shadow); }
+    .member-page--rewards .ledger-balance .wallet-label { color: var(--hai-color-accent-peach); }
+    .member-page--rewards .ledger-balance :is(.wallet-value, p) { color: #fff; }
+    .member-page--rewards .ledger-entry, .member-page--rewards .reward-card, .member-page--rewards .rewards-teaser { border: 1px solid #f1d3a4; background: var(--tracker-cream); }
+    .member-page--rewards :is(.entry-icon) { background: var(--tracker-terracotta); color: #fff; }
+    .member-page--rewards .ledger-delta { color: #226345; }
+    .member-page--rewards .ledger-delta--negative { color: #a12828; }
+    .member-page--rewards .leaderboard-podium-card { background: linear-gradient(160deg, #fff1dd 0%, #f6dcb8 100%); }
+    .member-page--rewards .leaderboard-summary { border-color: #f1d3a4; background: var(--tracker-cream); }
+    .member-page--rewards .panel > .reward-card { padding: 0; border: 0; border-radius: 0; background: transparent; }
+    .member-page--rewards .reward-card > .status { color: #8a3a20; background: rgb(180 83 47 / 12%); border: 1px solid rgb(180 83 47 / 25%); }
 }

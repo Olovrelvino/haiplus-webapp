@@ -7,7 +7,9 @@ export function date(value, timezone = 'UTC', withTime = false) {
     const instant = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value.replace(' ', 'T')}Z`);
     return Number.isNaN(instant.getTime()) ? 'Tanggal tidak tersedia' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', ...(withTime ? { timeStyle: 'short' } : {}), timeZone: timezone }).format(instant);
 }
-export const status = (value) => el('span', { class: `status status--${['approved', 'active', 'accepted', 'completed'].includes(value) ? 'approved' : value === 'revision' ? 'revision' : ['rejected', 'cancelled', 'suspended'].includes(value) ? 'error' : ['submitted', 'pending', 'invited'].includes(value) ? 'pending' : 'todo'}` }, ({ to_do: 'To Do', submitted: 'Submitted', approved: 'Approved', revision: 'Revision', rejected: 'Rejected', cancelled: 'Cancelled', active: 'Active', pending: 'Pending', invited: 'Invited', completed: 'Completed', suspended: 'Suspended', deleted: 'Deleted', accepted: 'Accepted', superseded: 'Superseded', draft: 'Draft', published: 'Published', archived: 'Archived' })[value] ?? value);
+// Waits until typing pauses, so a search runs once per entry instead of once per keystroke.
+export const debounce = (fn, ms = 500) => { let timer; return Object.assign((...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); }, { cancel: () => clearTimeout(timer) }); };
+export const status = (value) => el('span', { class: `status status--${['approved', 'active', 'accepted', 'completed'].includes(value) ? 'approved' : value === 'revision' ? 'revision' : ['rejected', 'cancelled', 'suspended'].includes(value) ? 'error' : ['submitted', 'pending', 'invited'].includes(value) ? 'pending' : 'todo'}` }, ({ to_do: 'To Do', submitted: 'Submitted', approved: 'Approved', revision: 'Revision', rejected: 'Rejected', cancelled: 'Cancelled', active: 'Active', pending: 'Pending', invited: 'Invited', completed: 'Completed', inactive: 'Inactive', suspended: 'Suspended', deleted: 'Deleted', accepted: 'Accepted', superseded: 'Superseded', draft: 'Draft', published: 'Published', archived: 'Archived' })[value] ?? value);
 export const section = (title, ...children) => el('section', { class: 'panel stack' }, el('h2', {}, title), children);
 export const facts = (pairs) => el('dl', { class: 'facts' }, pairs.map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value ?? 'Belum tersedia'))));
 export const empty = (message = 'Data akan tampil setelah tersedia.') => dataState({ message });
@@ -24,19 +26,29 @@ export function table(headers, rows) {
     )) : empty();
 }
 
+// Skeleton shows only if loading lasts past SKELETON_DELAY_MS, so fast loads never flash a placeholder.
+const SKELETON_DELAY_MS = 500;
+const skeleton = () => el('div', { class: 'skeleton', role: 'status', 'aria-busy': 'true' }, el('span', { class: 'sr-only' }, 'Memuat data…'),
+    el('span', { class: 'skeleton-line skeleton-line--title' }), el('span', { class: 'skeleton-line' }), el('span', { class: 'skeleton-line skeleton-line--short' }));
+
 export function remotePanel(load, render, signal) {
     const node = el('div', { class: 'stack async-panel' });
     let version = 0;
     const refresh = async () => {
         if (signal?.aborted) return;
         const current = ++version;
-        node.replaceChildren(dataState({ kind: 'loading', title: 'Memuat data…' }));
+        node.dataset.loading = '';
+        const timer = setTimeout(() => { if (current === version && !signal?.aborted) node.replaceChildren(skeleton()); }, SKELETON_DELAY_MS);
         try {
             const result = await load(signal);
+            clearTimeout(timer);
             if (!signal?.aborted && current === version) node.replaceChildren(...[render(result, refresh)].flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
         } catch (error) {
+            clearTimeout(timer);
             if (signal?.aborted || current !== version) return;
             node.replaceChildren(dataState({ kind: 'error', title: error.status === 403 ? 'Akses atau persetujuan diperlukan' : 'Data belum dapat dimuat', message: `${error.message}${error.retryAfter ? ` Tunggu ${error.retryAfter} detik sebelum mencoba kembali.` : ''}`, action: button('Coba muat kembali', refresh, 'secondary') }));
+        } finally {
+            if (current === version) delete node.dataset.loading;
         }
     };
     refresh();

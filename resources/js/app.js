@@ -53,7 +53,35 @@ async function endSession(event) {
     }
 }
 
-function render() {
+let renderToken = 0;
+const SEARCH_BOX = 'input[type="search"][name]';
+
+// Swaps the finished page in. While typing in a search box the old page stays on screen until the new results have loaded,
+// and the very same input element is carried over, so focus, caret, selection and keystrokes in between are untouched.
+function show(view, token, background) {
+    const typing = background ? document.activeElement : null;
+    if (!typing?.matches?.(SEARCH_BOX)) { root.replaceChildren(view); return; }
+    const commit = () => {
+        if (token !== renderToken) return;
+        const next = document.activeElement === typing ? view.querySelector(`input[type="search"][name="${typing.name}"]`) : null;
+        const [start, end] = [typing.selectionStart, typing.selectionEnd];
+        if (next) {
+            typing.id = next.id;
+            typing.setAttribute('aria-describedby', next.getAttribute('aria-describedby') ?? '');
+            next.replaceWith(typing);
+        }
+        root.replaceChildren(view);
+        if (next) { typing.focus({ preventScroll: true }); typing.setSelectionRange(start, end); }
+    };
+    const loading = () => view.querySelector('[data-loading]');
+    if (!loading()) { commit(); return; }
+    const watcher = new MutationObserver(() => { if (!loading()) { watcher.disconnect(); clearTimeout(fallback); commit(); } });
+    const fallback = setTimeout(() => { watcher.disconnect(); commit(); }, 4000);
+    watcher.observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-loading'] });
+}
+
+function render({ background = false } = {}) {
+    const token = ++renderToken;
     pageController?.abort();
     pageController = new AbortController();
     if (activating) {
@@ -110,7 +138,7 @@ function render() {
             view = recoveryLayout({ title, user: state.user, content: dataState({ kind: 'error', title, message: page.kind === 'forbidden' ? 'Halaman ini tidak tersedia untuk peran akun Anda.' : 'Periksa alamat atau kembali ke halaman utama.' }) });
     }
     document.title = `${title} | HAI+`;
-    root.replaceChildren(view);
+    show(view, token, background);
 }
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {
@@ -118,8 +146,9 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
     document.getElementById('main-content')?.focus();
 });
 const canLeave = () => !document.querySelector('form[data-dirty]') || window.confirm('Masukan belum tersimpan atau permintaan masih berjalan. Tinggalkan halaman?');
-function renderNavigation() {
-    render();
+function renderNavigation(searching = false) {
+    render({ background: searching });
+    if (searching) return;
     document.getElementById('main-content')?.focus();
     window.scrollTo(0, 0);
 }
@@ -127,8 +156,11 @@ window.addEventListener('hai:navigate', (event) => {
     const url = new URL(event.detail, location.origin);
     if (url.origin !== location.origin || !isSpaPath(url.pathname)) return;
     if (`${url.pathname}${url.search}` === `${location.pathname}${location.search}` || !canLeave()) return;
-    history.pushState({ haiIndex: ++historyIndex }, '', `${url.pathname}${url.search}`);
-    renderNavigation();
+    // Searching refines the current view: no new history entry per term, and no jump to the top.
+    const searching = Boolean(document.activeElement?.matches?.(SEARCH_BOX));
+    if (searching) history.replaceState({ haiIndex: historyIndex }, '', `${url.pathname}${url.search}`);
+    else history.pushState({ haiIndex: ++historyIndex }, '', `${url.pathname}${url.search}`);
+    renderNavigation(searching);
 });
 document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href]');

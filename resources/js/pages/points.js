@@ -68,6 +68,14 @@ function rankMark(rank) {
         icon('medal'));
 }
 
+// Top three get a coloured trophy or medal chip with the number; rank 4+ stays a plain number.
+function adminRank(rank) {
+    if (rank > 3) return el('span', { class: 'leaderboard-rank-number', 'aria-label': `Peringkat ${number(rank)}` }, number(rank));
+    const label = ['emas', 'perak', 'perunggu'][rank - 1];
+    return el('strong', { class: 'leaderboard-medal leaderboard-medal--table', 'data-rank': rank, role: 'img', 'aria-label': `Peringkat ${number(rank)}, ${rank === 1 ? 'juara' : 'medali'} ${label}` },
+        icon(rank === 1 ? 'trophy' : 'medal'), number(rank));
+}
+
 export function leaderboardPanel({ api, path, signal, key, params = new URLSearchParams(), selected, full = false }) {
     const member = key === 'membership';
     const page = full ? Number(params.get('page') ?? 1) : 1;
@@ -75,8 +83,8 @@ export function leaderboardPanel({ api, path, signal, key, params = new URLSearc
         const range = result.starts_on && result.ends_on ? `${date(result.starts_on)} – ${date(result.ends_on)}` : 'Selama program';
         if (!member) return [el('div', { class: 'leaderboard-toolbar' }, el('p', {}, `${range} · ${result.timezone}`)),
             el('section', { class: 'points-table-card points-ranking-card', 'aria-label': 'Leaderboard' },
-                table(['Peringkat', 'Nama KOL', 'Poin ranking'], result.data.map(entry => [number(entry.rank), entry.display_name, number(entry.points)])),
-                el('p', { class: 'points-table-caption' }, `${number(result.data.length)} dari ${number(result.total)} peserta dengan poin ranking. Nama mengikuti akun Member KOL.`))];
+                table(['Peringkat', 'Nama KOL', 'Poin ranking'], result.data.slice(0, 50).map(entry => [adminRank(entry.rank), entry.display_name, number(entry.points)])),
+                el('p', { class: 'points-table-caption' }, `50 peserta teratas yang terdaftar di leaderboard · menampilkan ${number(Math.min(result.data.length, 50))} dari ${number(result.total)} peserta dengan poin ranking. Nama mengikuti akun Member KOL.`))];
 
         const self = result.self;
         const shortRange = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' })

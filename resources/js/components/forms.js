@@ -104,7 +104,6 @@ export function mutationForm({ api, path, method = 'POST', fields = [], label = 
     return form;
 }
 
-export const reasonField = () => inputField('reason', 'Alasan', { type: 'textarea', maxlength: 1000 });
 export function disclosure(title, ...content) {
     const body = el('div', { class: 'stack' });
     const node = el('details', { class: 'feature-disclosure' }, el('summary', {}, title), body);

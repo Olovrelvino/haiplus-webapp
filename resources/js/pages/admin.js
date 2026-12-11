@@ -1,7 +1,7 @@
 import { el, button, icon, passwordToggle } from '../components/ui.js';
 import { navigate, replaceRoute } from '../routing/history.js';
-import { inputField, checkField, mutationForm, reasonField, disclosure } from '../components/forms.js';
-import { section, facts, status, number, date, remotePanel, collection, hashLink, downloadButton, table, uuidPattern, empty } from '../components/data.js';
+import { inputField, checkField, mutationForm, disclosure } from '../components/forms.js';
+import { section, facts, status, number, date, remotePanel, collection, hashLink, downloadButton, table, uuidPattern, empty, debounce } from '../components/data.js';
 import { missionDetail } from './missions.js';
 import { showToast } from '../components/toast.js';
 import { walletPanel, leaderboardPanel } from './points.js';
@@ -11,7 +11,6 @@ import { bindPasswordValidation, passwordError, passwordHint } from '../auth/pas
 import { reportAnalytics, reportView } from './reports.js';
 
 const eventTypes = ['onboarding', 'daily_checkin', 'weekly_reflection', 'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'content_insights', 'referral_bonus'];
-const transitions = { invited: ['approved', 'rejected'], approved: ['suspended', 'rejected'], active: ['suspended', 'completed'], suspended: ['active', 'rejected'] };
 
 function socialAccount(label, glyph, handle, available, host) {
     const username = typeof handle === 'string' ? handle.trim().replace(/^@/, '') : '';
@@ -44,106 +43,122 @@ function kolMissionProgress(member) {
         el('small', {}, missions.total === 0 ? 'Belum ada assignment' : 'Approved / assignment'));
 }
 
-function memberOperations(context, member) {
-    const { api, signal, params } = context;
-    const base = `/admin/program-members/${member.id}`;
-    if (member.status === 'deleted') return section('Akun Deleted', facts([
-        ['Referensi anonim', member.user.name], ['Status', status('deleted')],
-        ['Tanggal penghapusan', date(member.deleted_at, 'Asia/Jakarta', true)],
-    ]), el('p', {}, 'Data pribadi telah dihapus. Akun tidak dapat diaktifkan atau dikoreksi kembali.'));
-    return el('div', { class: 'kol-detail-grid kol-member-detail' },
-        section('Informasi Member', facts([
-            ['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan'],
-            ['Gender', ({ male: 'Male', female: 'Female' })[member.user.gender] ?? 'Belum diisi'],
-        ]), el('p', {}, 'Nama, nomor HP, dan gender hanya dapat diubah oleh pemilik akun melalui Edit Profile.')),
-        section('Akun Sosial Media',
-            socialAccount('Instagram', 'instagram', member.user.instagram_handle, Object.hasOwn(member.user, 'instagram_handle'), 'instagram.com'),
-            socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com')),
-        section('Status Kerja Sama',
-            facts([['Status saat ini', status(member.status)], ['Program', member.program.name], ['Periode', `${date(member.start_date)} – ${date(member.end_date)}`]]),
-            el('p', {}, 'Pilih Suspended jika KOL tidak menyelesaikan misi. Pilih Completed saat kerja sama selesai; server mengizinkannya mulai tanggal akhir program.'),
-            transitions[member.status]?.length ? mutationForm({ api, path: `${base}/transitions`, signal,
-                fields: [inputField('status', 'Status tujuan', { options: transitions[member.status].map((value) => [value, ({ suspended: 'Suspended', completed: 'Completed', active: 'Active', approved: 'Approved', rejected: 'Rejected' })[value]]) }), reasonField()],
-                label: 'Simpan status kerja sama', confirm: 'Simpan perubahan status kerja sama? Akses KOL mengikuti status baru. Status Completed dan Rejected tidak dapat diubah kembali.',
-                errorMessages: { 409: 'Status belum dapat diubah. Completed hanya tersedia mulai tanggal akhir program. Muat ulang detail untuk memeriksa status terbaru.' },
-                onSuccess: () => {
-                    const query = new URLSearchParams([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
-                    navigate(`/admin/members${query.size ? `?${query}` : ''}`);
-                },
-            }) : el('p', {}, 'Kerja sama telah berakhir. Status tidak dapat diubah kembali.')),
-    );
+function memberOperations(member) {
+    const gender = ({ male: 'Male', female: 'Female' })[member.user.gender] ?? 'Belum diisi';
+    return el('section', { class: 'panel kol-profile', 'aria-labelledby': 'kol-profile-title' },
+        el('header', { class: 'kol-profile-header' }, avatar(member.user.name),
+            el('div', {}, el('h2', { id: 'kol-profile-title' }, member.user.name),
+                el('p', {}, member.account_status === 'inactive' ? 'Akun Inactive' : 'Akun Active'))),
+        el('div', { class: 'kol-profile-body' },
+            el('div', { class: 'kol-profile-group' }, el('h3', {}, 'Informasi Member'), facts([
+                ['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan'], ['Gender', gender]])),
+            el('div', { class: 'kol-profile-group' }, el('h3', {}, 'Akun Sosial Media'),
+                socialAccount('Instagram', 'instagram', member.user.instagram_handle, Object.hasOwn(member.user, 'instagram_handle'), 'instagram.com'),
+                socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com'))));
+}
+
+function confirmDeactivate(name) {
+    return new Promise((resolve) => {
+        const dialog = el('dialog', { class: 'auth-dialog kol-confirm-dialog', 'aria-labelledby': 'kol-confirm-title' });
+        const done = (value) => { dialog.close(); dialog.remove(); resolve(value); };
+        dialog.append(el('h2', { id: 'kol-confirm-title' }, 'Nonaktifkan akun?'),
+            el('p', {}, `Apakah Anda yakin ingin menonaktifkan akun ${name}? KOL tidak dapat login dan tidak dihitung sebagai member aktif. Data, submission, dan poin tetap tersimpan.`),
+            el('div', { class: 'state-actions' }, button('Batal', () => done(false), 'secondary'), button('Ya, Nonaktifkan', () => done(true), 'primary')));
+        dialog.addEventListener('cancel', (event) => { event.preventDefault(); done(false); });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+function accountToggle(api, member, signal, refresh) {
+    if (member.account_status === 'pending') return el('span', { class: 'status status--pending' }, 'Pending');
+    const inactive = member.account_status === 'inactive';
+    const toggle = el('button', { type: 'button', class: 'kol-switch', role: 'switch', 'aria-checked': String(!inactive),
+        'aria-label': `Status akun ${member.user.name}: ${inactive ? 'Inactive' : 'Active'}. ${inactive ? 'Aktifkan' : 'Nonaktifkan'}` }, el('span', { class: 'kol-switch-thumb' }));
+    toggle.addEventListener('click', async () => {
+        const next = inactive ? 'active' : 'inactive';
+        if (next === 'inactive' && !await confirmDeactivate(member.user.name)) return;
+        toggle.disabled = true;
+        try {
+            await api.request(`/admin/kol-accounts/${member.user_id}/status`, { method: 'PATCH', body: { status: next }, signal });
+            if (signal?.aborted) return;
+            showToast(next === 'inactive' ? 'Akun KOL dinonaktifkan.' : 'Akun KOL diaktifkan kembali.');
+            await refresh();
+        } catch (error) {
+            if (signal?.aborted) return;
+            showToast(error.committed ? 'Perubahan telah diproses. Muat ulang daftar.' : error.message, 'error');
+            toggle.disabled = !!error.committed;
+        }
+    });
+    return toggle;
 }
 
 export function adminMembers(context) {
     const { api, signal, params } = context;
-    const page = params.get('page') ?? 1;
-    const state = ['active', 'suspended', 'deleted'].includes(params.get('kol_status')) ? params.get('kol_status') : '';
-    return remotePanel(() => api.request(`/admin/program-members?${new URLSearchParams({ page, ...(state ? { status: state } : {}) })}`, { signal }), (result) => {
+    const page = Math.max(1, Number(params.get('page')) || 1);
+    const state = ['active', 'inactive'].includes(params.get('kol_status')) ? params.get('kol_status') : '';
+    const search = (params.get('kol_query') ?? '').trim();
+    const sort = ['name', 'start_date', 'status'].includes(params.get('sort')) ? params.get('sort') : '';
+    const direction = params.get('direction') === 'desc' ? 'desc' : 'asc';
+    const query = params.has('member') ? { member: params.get('member') }
+        : { page, ...(state ? { account: state } : {}), ...(search ? { q: search } : {}), ...(sort ? { sort, direction } : {}) };
+    return remotePanel(() => api.request(`/admin/program-members?${new URLSearchParams(query)}`, { signal }), (result, refresh) => {
         const listParams = Object.fromEntries([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
         if (params.has('member')) {
-            const member = result.data.find((entry) => entry.id === params.get('member'));
-            return [member ? [
-                memberOperations(context, member),
-            ] : empty('Detail KOL tidak ditemukan pada halaman ini. Kembali ke daftar untuk memilih KOL.')];
+            const member = result.data[0];
+            return [member ? memberOperations(member) : empty('Detail KOL tidak ditemukan. Kembali ke daftar untuk memilih KOL.')];
         }
+        const perPage = result.per_page ?? 15;
         const rows = result.data.map((member, index) => [
-            number((result.from ?? ((Number(page) - 1) * (result.per_page ?? 25) + 1)) + index),
-            el('div', { class: `kol-identity${member.deleted_at ? ' kol-identity--deleted' : ''}` }, el('strong', {}, member.user.name),
-                member.deleted_at ? el('small', {}, `Dihapus ${date(member.deleted_at, 'Asia/Jakarta')}`) : null),
+            number((result.from ?? ((page - 1) * perPage + 1)) + index),
+            el('div', { class: 'kol-identity' }, el('strong', {}, member.user.name)),
             el('div', { class: 'kol-period' }, el('span', {}, member.start_date ? `${date(member.start_date)} – ${date(member.end_date)}` : 'Tanpa program')),
             kolProgramDay(member), kolCheckinProgress(member), kolMissionProgress(member),
-            el('span', { 'data-state': member.status }, status(member.status)),
+            accountToggle(api, member, signal, refresh),
             hashLink('Detail', '/admin/members', { ...listParams, member: member.id }),
         ]);
         const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar KOL' },
-            el('p', {}, result.data.length ? `Halaman ${number(page)} · ${number(result.data.length)} KOL` : 'Belum ada KOL dalam program'));
+            el('p', {}, result.data.length ? `Halaman ${number(page)} · ${number(result.data.length)} KOL` : state === 'inactive' ? 'Belum ada akun Inactive' : 'Belum ada KOL dalam program'));
         for (const [key, label] of [['prev_page_url', 'Sebelumnya'], ['next_page_url', 'Berikutnya']]) {
             if (result[key]) paging.append(hashLink(label, '/admin/members', { ...listParams, page: new URL(result[key], location.origin).searchParams.get('page') }));
         }
         const list = el('div', { class: 'kol-list stack' },
             el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
-            table(['No', 'KOL', 'Periode', 'Hari Program', 'Persentase Check-in', 'Misi', 'Status', 'Detail'], rows), paging);
-        return [el('p', { class: 'admin-subtitle' }, 'Peserta program, periode, dan status kerja sama'), kolFilters(context, list), list,
-            el('aside', { class: 'privacy-note' }, 'Berat badan dan foto progres tidak ditampilkan di back office. Daftar ini berisi KOL yang sudah terdaftar dalam program. KOL mendaftar mandiri melalui Daftar Akun dan login dengan akun terdaftar.')];
+            table(['No', 'KOL', 'Periode', 'Hari Program', 'Persentase Check-in', 'Misi', 'Action', 'Detail'], rows), paging);
+        return [el('p', { class: 'admin-subtitle' }, 'Peserta program, periode, dan status akun KOL'), kolFilters(context), list,
+            el('aside', { class: 'privacy-note' }, 'Berat badan dan foto progres tidak ditampilkan di back office. Akun Inactive tidak dapat login dan tidak dihitung sebagai member aktif; data, submission, dan poin tetap tersimpan.')];
     }, signal);
 }
 
-function kolFilters({ params }, list) {
+function kolFilters({ params }) {
+    const go = (changes) => {
+        const next = new URLSearchParams(location.search);
+        next.delete('page');
+        next.delete('member');
+        for (const [key, value] of Object.entries(changes)) value ? next.set(key, value) : next.delete(key);
+        navigate(`/admin/members${next.size ? `?${next}` : ''}`);
+    };
     const query = inputField('kol_query', 'Cari nama KOL', { required: false, type: 'search', value: params.get('kol_query') ?? '', placeholder: 'Cari nama KOL' });
     query.input.before(icon('search'));
-    const state = el('input', { type: 'hidden', name: 'kol_status', value: ['active', 'suspended', 'deleted'].includes(params.get('kol_status')) ? params.get('kol_status') : '' });
-    const feedback = el('p', { role: 'status', class: 'kol-filter-feedback' });
-    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter cepat status KOL' },
-        [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([value, label]) => {
-            const chip = button(label, () => {
-                const next = new URLSearchParams(location.search);
-                next.delete('page');
-                next.delete('member');
-                value ? next.set('kol_status', value) : next.delete('kol_status');
-                navigate(`/admin/members${next.size ? `?${next}` : ''}`);
-            }, 'secondary');
-            chip.dataset.statusChip = value;
+    let timer;
+    query.input.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => go({ kol_query: query.input.value.trim() }), 400);
+    });
+    const state = params.get('kol_status') ?? '';
+    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter status akun KOL' },
+        [['', 'Semua'], ['active', 'Active'], ['inactive', 'Inactive']].map(([value, label]) => {
+            const chip = button(label, () => go({ kol_status: value }), 'secondary');
+            chip.setAttribute('aria-pressed', String(value === state));
             return chip;
         }));
-    const filters = el('form', { class: 'table-tools kol-filters', onSubmit: event => event.preventDefault() }, query.node, state, chips, feedback);
-    const apply = (sync) => {
-        const rows = [...list.querySelectorAll('tbody > tr')];
-        for (const row of rows) row.hidden = !row.cells[1].textContent.toLocaleLowerCase('id-ID').includes(query.input.value.trim().toLocaleLowerCase('id-ID')) || !!state.value && row.cells[6].querySelector('[data-state]').dataset.state !== state.value;
-        chips.querySelectorAll('button').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.statusChip === state.value)));
-        feedback.textContent = `${number(rows.filter(row => !row.hidden).length)} dari ${number(rows.length)} KOL pada halaman ini. Pencarian dan filter berlaku pada halaman ini.`;
-        const next = new URLSearchParams(location.search);
-        for (const [key, value] of [['kol_query', query.input.value], ['kol_status', state.value]]) value ? next.set(key, value) : next.delete(key);
-        if (sync) replaceRoute(`/admin/members${next.size ? `?${next}` : ''}`);
-        for (const link of list.querySelectorAll('a')) {
-            const url = new URL(link.href);
-            const target = new URLSearchParams(url.search);
-            for (const key of ['kol_query', 'kol_status']) next.has(key) ? target.set(key, next.get(key)) : target.delete(key);
-            link.href = `/admin/members?${target}`;
-        }
-    };
-    filters.addEventListener('input', () => apply(true));
-    apply((params.get('kol_status') ?? '') !== state.value);
-    return filters;
+    const sort = inputField('kol_sort', 'Urutkan', { required: false, leadingIcon: 'filter', value: params.has('sort') ? `${params.get('sort')}:${params.get('direction') ?? 'asc'}` : '',
+        options: [['', 'Terbaru'], ['name:asc', 'Nama A–Z'], ['name:desc', 'Nama Z–A'], ['start_date:asc', 'Periode terdekat'], ['status:asc', 'Status kerja sama']] });
+    sort.input.addEventListener('change', () => {
+        const [key, direction] = sort.input.value.split(':');
+        go({ sort: key, direction: key ? direction : '' });
+    });
+    return el('form', { class: 'table-tools kol-filters', onSubmit: event => { event.preventDefault(); clearTimeout(timer); go({ kol_query: query.input.value.trim() }); } }, query.node, chips, sort.node);
 }
 
 function timezoneOffset(timezone) {
@@ -186,16 +201,18 @@ function missionForm(context, mission, refresh, rules) {
         placeholder: 'Tunjukkan rutinitas pagimu selama program: bangun, minum air, aktivitas ringan, lalu sarapan. Gaya natural, tidak perlu klaim hasil atau angka berat badan.' });
     const publish = inputField('publish_at', 'Published Date', { type: 'datetime-local', step: 1,
         value: missionDateTime(mission?.publish_at ?? new Date().toISOString(), selected.timezone).slice(0, 19) });
-    const assignmentEnd = inputField('assignment_end_at', 'Deadline Date', { type: 'datetime-local', step: 1,
+    const assignmentEnd = inputField('assignment_end_at', 'Batas Penerimaan (opsional)', { type: 'datetime-local', step: 1, required: false,
+        help: 'Kosongkan = tanpa batas tanggal.',
         value: missionDateTime(mission?.assignment_end_at ?? mission?.deadline_at, selected.timezone).slice(0, 19) });
-    const duration = inputField('mission_duration_days', 'Mission Duration (hari)', { type: 'number', value: mission?.mission_duration_days ?? 1, min: 1, max: 365, step: 1 });
+    const duration = inputField('mission_duration_days', 'Mission Duration (hari)', { help: 'Dihitung sejak KOL menerima misi.', type: 'number', value: mission?.mission_duration_days ?? 1, min: 1, max: 365, step: 1 });
     const estimate = el('p', { class: 'mission-assignment-note', role: 'status' });
     const updateEstimate = () => {
-        const end = new Date(`${assignmentEnd.input.value.length === 16 ? `${assignmentEnd.input.value}:00` : assignmentEnd.input.value}${timezoneOffset(selected.timezone)}`);
         const days = Number(duration.input.value);
-        estimate.textContent = Number.isFinite(end.getTime()) && Number.isInteger(days) && days > 0
-            ? `Estimasi deadline terakhir: ${date(new Date(end.getTime() + days * 86400000).toISOString(), selected.timezone, true)} (${selected.timezone}).`
-            : `Jadwal mengikuti ${selected.timezone}. Deadline Date membatasi penerimaan assignment baru.`;
+        const end = assignmentEnd.input.value ? new Date(`${assignmentEnd.input.value.length === 16 ? `${assignmentEnd.input.value}:00` : assignmentEnd.input.value}${timezoneOffset(selected.timezone)}`) : null;
+        estimate.textContent = !Number.isInteger(days) || days < 1 ? ''
+            : end && Number.isFinite(end.getTime())
+                ? `Deadline terakhir: ${date(new Date(end.getTime() + days * 86400000).toISOString(), selected.timezone, true)} (${selected.timezone}).`
+                : `Tanpa batas penerimaan · zona waktu ${selected.timezone}.`;
     };
     assignmentEnd.input.addEventListener('input', updateEstimate);
     duration.input.addEventListener('input', updateEstimate);
@@ -220,6 +237,7 @@ function missionForm(context, mission, refresh, rules) {
             if (requestedStatus === 'published' && mode === 'none') throw new Error('Pilih minimal satu persyaratan bukti sebelum publikasi.');
             const scheduled = {};
             for (const name of ['publish_at', 'assignment_end_at']) {
+                if (name === 'assignment_end_at' && !values[name]) { scheduled[name] = null; continue; }
                 const value = values[name].length === 16 ? `${values[name]}:00` : values[name];
                 if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)) throw new Error('Lengkapi tanggal dan waktu jadwal misi.');
                 scheduled[name] = `${value}${timezoneOffset(selected.timezone)}`;
@@ -297,12 +315,10 @@ function adminMissionDetail(context, mission, listParams) {
             section('Brief & Deliverables', el('p', { class: 'mission-brief' }, mission.brief || 'Brief belum tersedia.'),
                 evidence.deliverables?.length ? el('ul', {}, evidence.deliverables.map(item => el('li', {}, item))) : null, facts([
                 ['Bukti yang dikirim', ({ link: 'Link konten', screenshot: 'Screenshot', both: 'Link dan screenshot', either: 'Link atau screenshot', none: 'Tanpa bukti' })[evidence.mode] ?? 'Belum tersedia'],
-                ['Submission terlambat', evidence.late_submission_allowed ? 'Diizinkan' : 'Tidak diizinkan'],
-                ['Revisi terlambat', evidence.late_revision_allowed ? 'Diizinkan' : 'Tidak diizinkan'],
             ])),
             section('Jadwal & Durasi', facts([
                 ['Zona waktu program', selected.timezone], ['Publish Date', date(mission.publish_at, selected.timezone, true)],
-                ['Assignment End Date', date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone, true)],
+                ['Batas Penerimaan', mission.assignment_end_at ?? mission.deadline_at ? date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone, true) : 'Tanpa batas'],
                 ['Mission Duration', mission.mission_duration_days == null ? 'Belum tersedia' : `${number(mission.mission_duration_days)} hari sejak assignment`],
             ]), el('p', { class: 'admin-scope' }, 'Deadline pengerjaan mengikuti assignment pribadi pada daftar penerima.')),
             section('Submission Progress', missionProgress(mission), el('p', { class: 'admin-scope' }, 'Jumlah assignment yang sudah mengirim dibanding seluruh assignment aktual. Revisi tidak menambah jumlah pengirim.')),
@@ -311,46 +327,44 @@ function adminMissionDetail(context, mission, listParams) {
             ], { signal, headers: ['KOL', 'Status', 'Diterima pada', `Deadline pribadi (${selected.timezone})`], page: params.get('assignment_page') ?? 1, pageKey: 'assignment_page' })))];
 }
 
-function missionFilters(params, list, missions) {
+function missionFilters(params, counts) {
+    const go = (changes) => {
+        const next = new URLSearchParams(location.search);
+        next.delete('page');
+        for (const [key, value] of Object.entries(changes)) value ? next.set(key, value) : next.delete(key);
+        navigate(`/admin/missions?${next}`);
+    };
     const query = inputField('mission_query', 'Cari nama misi', { type: 'search', required: false, value: params.get('mission_query') ?? '', placeholder: 'Cari nama misi' });
     query.input.before(icon('search'));
-    let state = ['draft', 'published'].includes(params.get('mission_status')) ? params.get('mission_status') : '';
-    const feedback = el('p', { class: 'kol-filter-feedback', role: 'status' });
-    const filterEmpty = empty('Tidak ada misi yang cocok pada halaman ini.');
-    list.append(filterEmpty);
-    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Filter status misi' });
-    const apply = (sync) => {
-        const rows = [...list.querySelectorAll('tbody > tr')];
-        rows.forEach((row, index) => {
-            row.hidden = !missions[index].title.toLocaleLowerCase('id-ID').includes(query.input.value.trim().toLocaleLowerCase('id-ID')) || !!state && missions[index].status !== state;
-        });
-        const visible = rows.filter(row => !row.hidden).length;
-        filterEmpty.hidden = visible > 0 || missions.length === 0;
-        chips.querySelectorAll('button').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.state === state)));
-        feedback.textContent = `${number(visible)} dari ${number(missions.length)} misi pada halaman ini. Pencarian dan filter berlaku pada halaman ini.`;
-        const next = new URLSearchParams(params);
-        for (const [key, value] of [['mission_query', query.input.value], ['mission_status', state]]) value ? next.set(key, value) : next.delete(key);
-        if (sync) replaceRoute(`/admin/missions?${next}`);
-        for (const link of list.querySelectorAll('a')) {
-            const target = new URL(link.href);
-            for (const key of ['mission_query', 'mission_status']) next.has(key) ? target.searchParams.set(key, next.get(key)) : target.searchParams.delete(key);
-            link.href = `${target.pathname}${target.search}`;
-        }
-    };
-    for (const [value, label] of [['', 'Semua'], ['draft', 'Draft'], ['published', 'Published']]) {
-        const chip = button(label, () => { state = value; apply(true); }, 'secondary');
-        chip.dataset.state = value;
-        chips.append(chip);
-    }
-    query.input.addEventListener('input', () => apply(true));
-    apply((params.get('mission_status') ?? '') !== state);
-    return el('form', { class: 'table-tools kol-filters', onSubmit: event => event.preventDefault() }, query.node, chips, feedback);
+    let timer;
+    query.input.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => go({ mission_query: query.input.value.trim() }), 400);
+    });
+    const state = ['draft', 'published', 'overdue'].includes(params.get('mission_status')) ? params.get('mission_status') : '';
+    const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Tab status misi' },
+        [['', 'Semua', null], ['draft', 'Draft', counts?.draft], ['published', 'Published', counts?.published], ['overdue', 'Overdue', counts?.overdue]].map(([value, label, total]) => {
+            const chip = button(total == null ? label : `${label} (${number(total)})`, () => go({ mission_status: value }), 'secondary');
+            chip.setAttribute('aria-pressed', String(value === state));
+            return chip;
+        }));
+    const sort = inputField('mission_sort', 'Urutkan', { required: false, leadingIcon: 'filter', value: params.has('sort') ? `${params.get('sort')}:${params.get('direction') ?? 'desc'}` : '',
+        options: [['', 'Terbaru'], ['title:asc', 'Nama A–Z'], ['deadline_at:asc', 'Deadline terdekat'], ['publish_at:desc', 'Publikasi terbaru']] });
+    sort.input.addEventListener('change', () => {
+        const [key, direction] = sort.input.value.split(':');
+        go({ sort: key, direction: key ? direction : '' });
+    });
+    return el('form', { class: 'table-tools kol-filters', onSubmit: event => { event.preventDefault(); clearTimeout(timer); go({ mission_query: query.input.value.trim() }); } }, query.node, chips, sort.node);
 }
 
 export function adminMissions(context) {
     const { api, selected, signal, params } = context;
     if (!selected) return empty('Master program belum tersedia.');
-    const listParams = { program: selected.id, page: params.get('page'), mission_query: params.get('mission_query'), mission_status: params.get('mission_status') };
+    const listParams = { program: selected.id, page: params.get('page'), mission_query: params.get('mission_query'), mission_status: params.get('mission_status'), sort: params.get('sort'), direction: params.get('direction') };
+    const listQuery = () => new URLSearchParams({ program_id: selected.id, page: params.get('page') ?? 1,
+        ...(params.get('mission_query') ? { q: params.get('mission_query') } : {}),
+        ...(['draft', 'published', 'overdue'].includes(params.get('mission_status')) ? { status: params.get('mission_status') } : {}),
+        ...(['title', 'deadline_at', 'publish_at'].includes(params.get('sort')) ? { sort: params.get('sort'), direction: params.get('direction') === 'asc' ? 'asc' : 'desc' } : {}) });
     const editor = (mission, refresh) => remotePanel(() => api.request('/admin/point-rules?active=1', { signal }), result => {
         const { form, submit, draft } = missionForm(context, mission, mission ? refresh : () => navigate(`/admin/missions?program=${selected.id}`), result.data);
         return [el('div', { class: 'mission-editor-actions' }, draft, submit),
@@ -363,17 +377,17 @@ export function adminMissions(context) {
                     : el('p', { class: 'mission-assignment-note' }, 'Penerima dibuat otomatis saat misi dipublikasikan.')))];
     }, signal);
     if (params.get('editor') === 'new') return editor(null);
-    if (params.has('editor') || params.has('mission')) return remotePanel(() => api.request(`/admin/missions?program_id=${selected.id}&page=${params.get('page') ?? 1}`, { signal }),
+    if (params.has('editor') || params.has('mission')) return remotePanel(() => api.request(`/admin/missions?${new URLSearchParams({ program_id: selected.id, mission: params.get('editor') ?? params.get('mission') })}`, { signal }),
         ({ data }, refresh) => {
-            const mission = data.find((item) => item.id === (params.get('editor') ?? params.get('mission')));
+            const mission = data[0];
             return mission ? params.has('editor') ? editor(mission, refresh) : adminMissionDetail(context, mission, listParams)
                 : empty('Misi tidak tersedia pada halaman ini.');
         }, signal);
     const create = hashLink('Buat misi', '/admin/missions', { ...listParams, editor: 'new' });
     create.className = 'button button--primary';
     return [el('div', { class: 'admin-tools' }, create), remotePanel(
-        () => api.request(`/admin/missions?program_id=${selected.id}&page=${params.get('page') ?? 1}`, { signal }), (result, refresh) => {
-            const missions = [...new Map(result.data.map(mission => [mission.id, mission])).values()];
+        () => api.request(`/admin/missions?${listQuery()}`, { signal }), (result, refresh) => {
+            const missions = result.data;
             const page = Number(params.get('page') ?? 1);
             const rows = missions.map((mission, index) => {
                 const edit = hashLink(icon('pencil'), '/admin/missions', { ...listParams, editor: mission.id });
@@ -382,15 +396,13 @@ export function adminMissions(context) {
                 edit.title = `Edit ${mission.title}`;
                 const title = hashLink(mission.title, '/admin/missions', { ...listParams, mission: mission.id });
                 title.className = 'mission-title-link';
-                const canDelete = mission.status === 'draft' && mission.recipient_count === 0;
-                const deleteHint = canDelete ? `Hapus ${mission.title}` : 'Hanya draft tanpa penerima yang dapat dihapus.';
                 const remove = button(icon('trash'), async () => {
-                    if (remove.disabled || !window.confirm(`Hapus draft “${mission.title}” secara permanen?`)) return;
+                    if (remove.disabled || !window.confirm(`Hapus misi “${mission.title}”? Misi diarsipkan dan tidak muncul lagi, sedangkan riwayat submission dan poin tetap tersimpan.`)) return;
                     remove.disabled = true;
                     try {
                         await api.request(`/admin/missions/${mission.id}`, { method: 'DELETE', signal });
                         if (signal?.aborted) return;
-                        showToast('Draft misi berhasil dihapus.');
+                        showToast('Misi berhasil dihapus.');
                         if (missions.length === 1 && page > 1) {
                             navigate(`/admin/missions?${new URLSearchParams({ ...Object.fromEntries(params), page: String(page - 1) })}`);
                         } else await refresh();
@@ -401,16 +413,15 @@ export function adminMissions(context) {
                     }
                 }, 'secondary');
                 remove.classList.add('mission-icon-action');
-                remove.disabled = !canDelete;
                 remove.setAttribute('aria-label', `Hapus ${mission.title}`);
-                remove.title = deleteHint;
-                return [number((result.from ?? ((page - 1) * (result.per_page ?? 25) + 1)) + index),
+                remove.title = `Hapus ${mission.title}`;
+                return [number((result.from ?? ((page - 1) * (result.per_page ?? 15) + 1)) + index),
                     title,
                     missionTypeLabels[mission.type] ?? mission.type,
                     el('div', { class: 'kol-period mission-schedule' }, el('span', {}, `Publikasi: ${date(mission.publish_at, selected.timezone)}`),
-                        el('small', {}, `Deadline: ${date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone)} · ${mission.mission_duration_days == null ? 'Durasi belum tersedia' : `${number(mission.mission_duration_days)} hari`}`)),
-                    number(mission.point_value), missionProgress(mission), status(mission.status),
-                    el('div', { class: 'mission-row-actions' }, edit, canDelete ? remove : el('span', { tabindex: '0', title: deleteHint, 'aria-label': deleteHint }, remove))];
+                        el('small', {}, `${mission.mission_duration_days == null ? 'Durasi -' : `${number(mission.mission_duration_days)} hari`} · ${mission.assignment_end_at ?? mission.deadline_at ? `s.d. ${date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone)}` : 'tanpa batas'}`)),
+                    number(mission.point_value), missionProgress(mission), mission.overdue ? el('span', { class: 'status status--error' }, 'Overdue') : status(mission.status),
+                    el('div', { class: 'mission-row-actions' }, edit, remove)];
             });
             const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar misi' },
                 el('p', {}, missions.length ? `Halaman ${number(page)} · ${number(missions.length)} misi` : 'Belum ada misi dalam program'));
@@ -420,7 +431,7 @@ export function adminMissions(context) {
             const list = el('div', { class: 'kol-list mission-list stack' },
                 el('p', { class: 'kol-scroll-hint' }, 'Geser tabel untuk melihat semua kolom.'),
                 table(['No', 'Nama Misi', 'Tipe Misi', 'Periode/Jadwal', 'Poin', 'Submission Progress', 'Status', 'Aksi'], rows), paging);
-            return [missionFilters(params, list, missions), el('p', { class: 'admin-scope' }, 'Pencarian dan filter berlaku pada halaman ini.'), list];
+            return [missionFilters(params, result.counts), list];
         }, signal)];
 }
 
@@ -515,7 +526,7 @@ export function adminReview(context) {
                 memberAvatar,
                 el('div', { class: 'review-queue-copy' }, el('strong', {}, assignment.member_name), el('p', {}, assignment.title)),
                 el('span', { class: 'review-queue-wait', 'data-submitted-at': assignment.submitted_at }, waiting(assignment.submitted_at)),
-                el('span', { class: 'review-queue-version' }, assignment.submission_version == null ? 'Versi belum tersedia' : `v${number(assignment.submission_version)}`,
+                el('span', { class: 'review-queue-version' }, assignment.submission_version == null ? 'Pengajuan belum tersedia' : `Pengajuan #${number(assignment.submission_version)}`,
                     ' · ', el('time', {}, `${date(assignment.submitted_at, 'Asia/Jakarta', true)} WIB`)),
             ], '/admin/submissions', { ...Object.fromEntries([...params].filter(([key]) => key !== 'history_page')), assignment: assignment.id });
             link.className = 'review-queue-item';
@@ -616,8 +627,9 @@ export function adminReports(context) {
         const go = (changes) => navigate(`${route}?${new URLSearchParams({ ...listParams, ...changes, page: '1' })}`);
         const query = inputField('q', 'Cari nama KOL', { required: false, type: 'search', value: params.get('q') ?? '', placeholder: 'Cari nama KOL' });
         query.input.before(icon('search'));
+        query.input.addEventListener('input', debounce(() => go({ q: query.input.value.trim() })));
         const chips = el('div', { class: 'tabs participation-status', role: 'group', 'aria-label': 'Filter status KOL' },
-            [['', 'Semua'], ['active', 'Active'], ['suspended', 'Suspended'], ['deleted', 'Deleted']].map(([value, label]) => {
+            [['', 'Semua'], ['active', 'Active'], ['inactive', 'Inactive']].map(([value, label]) => {
                 const chip = button(label, () => go({ status: value, q: query.input.value.trim() }), 'secondary');
                 chip.setAttribute('aria-pressed', String((listParams.status ?? '') === value));
                 return chip;
@@ -637,7 +649,7 @@ export function adminReports(context) {
             el('div', { class: 'kol-identity' }, el('strong', {}, member.name)),
             kolProgramDay(member), number(member.progress.checkins.completed), kolCheckinProgress(member),
             member.last_checkin_at ? date(member.last_checkin_at, 'Asia/Jakarta', true) : 'Belum ada check-in',
-            status(member.status), hashLink('Detail', route, { ...listParams, member: member.id }),
+            status(member.status === 'active' ? 'active' : 'inactive'), hashLink('Detail', route, { ...listParams, member: member.id }),
         ]);
         const caption = el('h2', {}, 'Partisipasi Member KOL');
         const exportFilters = new URLSearchParams({ q: params.get('q') ?? '', status: listParams.status });
@@ -750,13 +762,15 @@ export function adminPoints(context) {
         walletPanel({ ...context, path: `/admin/program-members/${params.get('member')}`, admin: true, timezone: 'UTC' }));
     const search = inputField('q', 'Cari nama KOL', { type: 'search', required: false, value: params.get('q') ?? '', placeholder: 'Cari nama KOL', maxlength: 100 });
     const searchForm = el('form', { class: 'points-search', role: 'search' }, search.node, icon('search'));
-    searchForm.addEventListener('submit', event => {
-        event.preventDefault();
+    const applySearch = () => {
         const query = new URLSearchParams(params);
         query.delete('page');
         if (search.input.value.trim()) query.set('q', search.input.value.trim()); else query.delete('q');
         navigate(`/admin/points${query.size ? `?${query}` : ''}`);
-    });
+    };
+    const searchLater = debounce(applySearch);
+    search.input.addEventListener('input', searchLater);
+    searchForm.addEventListener('submit', event => { event.preventDefault(); searchLater.cancel(); applySearch(); });
     const page = params.get('page') ?? '1';
     const members = remotePanel(() => api.request(`/admin/program-members?page=${page}&q=${encodeURIComponent(params.get('q') ?? '')}`, { signal }), result => {
         const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman wallet KOL' }, el('p', {}, `Halaman ${number(page)} · ${number(result.data.length)} KOL`));

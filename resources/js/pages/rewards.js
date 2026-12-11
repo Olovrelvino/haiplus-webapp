@@ -12,14 +12,6 @@ export function rewardCard(reward) {
         status(reward?.status ?? 'Coming Soon'));
 }
 
-export function rewardDetail(reward) {
-    return section('Detail Reward',
-        el('h3', {}, reward?.title ?? 'Detail segera hadir'),
-        el('p', {}, reward?.description ?? 'Informasi reward akan tersedia saat katalog dibuka.'),
-        reward?.detail ? el('p', {}, reward.detail) : null,
-        status(reward?.status ?? 'Coming Soon'));
-}
-
 export function voucherCard(voucher) {
     return el('article', { class: 'reward-card' },
         el('span', { class: 'entry-icon' }, icon('rewards')),
