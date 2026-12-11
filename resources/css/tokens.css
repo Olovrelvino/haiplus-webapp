@@ -25,9 +25,13 @@
     --hai-gradient-dome: linear-gradient(160deg, #fceaca 0%, #ffe6be 100%);
     --hai-gradient-primary: linear-gradient(180deg, #8e4428 0%, #73311a 100%);
     --hai-gradient-primary-hover: linear-gradient(180deg, #7c381f 0%, #612713 100%);
-    --hai-gradient-hero: radial-gradient(circle at 86% 16%, rgb(246 196 110 / 20%), transparent 54%), linear-gradient(135deg, #98482a 0%, #7c351c 52%, #522110 100%);
+    --hai-gradient-hero:
+        radial-gradient(circle at 86% 16%, rgb(246 196 110 / 20%), transparent 54%),
+        linear-gradient(135deg, #98482a 0%, #7c351c 52%, #522110 100%);
     --hai-gradient-peach: linear-gradient(135deg, #ffe4b8 0%, #ffd089 100%);
-    --hai-gradient-wallet: radial-gradient(circle at 90% 18%, rgb(255 213 151 / 18%), transparent 50%), linear-gradient(135deg, #8e4428 0%, #682b15 100%);
+    --hai-gradient-wallet:
+        radial-gradient(circle at 90% 18%, rgb(255 213 151 / 18%), transparent 50%),
+        linear-gradient(135deg, #8e4428 0%, #682b15 100%);
     --hai-gradient-podium: linear-gradient(180deg, #fff4e1 0%, #fceaca 100%);
     --hai-gradient-gold: linear-gradient(135deg, #fad182 0%, #eaa33d 100%);
     --hai-color-status-approval-action: #226345;
@@ -45,20 +49,20 @@
     --hai-font-heading-2: 700 1.5rem/2rem var(--hai-font-family);
     --hai-font-heading-3: 700 1.25rem/1.75rem var(--hai-font-family);
     --hai-font-title: 700 1rem/1.5rem var(--hai-font-family);
-    --hai-font-body: 500 .875rem/1.25rem var(--hai-font-family);
-    --hai-font-button: 700 .875rem/1.25rem var(--hai-font-family);
-    --hai-font-label: 600 .75rem/1rem var(--hai-font-family);
-    --hai-space-4: .25rem;
-    --hai-space-8: .5rem;
-    --hai-space-12: .75rem;
+    --hai-font-body: 500 0.875rem/1.25rem var(--hai-font-family);
+    --hai-font-button: 700 0.875rem/1.25rem var(--hai-font-family);
+    --hai-font-label: 600 0.75rem/1rem var(--hai-font-family);
+    --hai-space-4: 0.25rem;
+    --hai-space-8: 0.5rem;
+    --hai-space-12: 0.75rem;
     --hai-space-16: 1rem;
     --hai-space-20: 1.25rem;
     --hai-space-24: 1.5rem;
     --hai-space-32: 2rem;
     --hai-space-40: 2.5rem;
     --hai-space-48: 3rem;
-    --hai-radius-small: .5rem;
-    --hai-radius-control: .75rem;
+    --hai-radius-small: 0.5rem;
+    --hai-radius-control: 0.75rem;
     --hai-radius-card: 1rem;
     --hai-radius-feature: 1.25rem;
     --hai-size-target: 2.75rem;
