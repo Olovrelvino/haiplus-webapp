@@ -12,7 +12,7 @@ final class AutomaticMissionAssignment
     {
         ProgramMember::query()->forKol()->where('program_id', $mission->program_id)
             ->where('status', 'active')->whereRelation('user', 'status', 'active')
-            ->orderBy('id')->chunkById(100, function ($members) use ($mission, $actor): void {
+            ->with(['user', 'program'])->orderBy('id')->chunkById(100, function ($members) use ($mission, $actor): void {
                 foreach ($members as $member) {
                     self::assign($mission, $member, $actor);
                 }
@@ -22,7 +22,8 @@ final class AutomaticMissionAssignment
     public static function forMember(ProgramMember $member, ?int $actor = null, ?int $parentMissionId = null): void
     {
         DB::table('missions')->where('program_id', $member->program_id)->where('status', 'published')
-            ->whereNotNull('mission_duration_days')->where('assignment_end_at', '>=', now())
+            ->whereNotNull('mission_duration_days')
+            ->where(fn ($window) => $window->whereNull('assignment_end_at')->orWhere('assignment_end_at', '>=', now()))
             ->when($parentMissionId !== null, fn ($query) => $query->where('parent_mission_id', $parentMissionId))
             ->orderBy('id')->chunkById(100, function ($missions) use ($member, $actor): void {
                 foreach ($missions as $mission) {
@@ -40,10 +41,10 @@ final class AutomaticMissionAssignment
         $assignedAt = CarbonImmutable::now('UTC');
         $dueAt = $assignedAt->addDays((int) $mission->mission_duration_days);
         if ($assignedAt->lt(CarbonImmutable::parse($mission->publish_at, 'UTC'))
-            || $assignedAt->gt(CarbonImmutable::parse($mission->assignment_end_at, 'UTC'))
+            || ($mission->assignment_end_at !== null && $assignedAt->gt(CarbonImmutable::parse($mission->assignment_end_at, 'UTC')))
             || $assignedAt->setTimezone($member->program->timezone)->toDateString() < $member->start_date
             || $dueAt->gt(CarbonImmutable::parse($member->end_date, $member->program->timezone)->endOfDay()->utc())
-            || $dueAt->gt(CarbonImmutable::parse($mission->deadline_at, 'UTC'))
+            || ($mission->deadline_at !== null && $dueAt->gt(CarbonImmutable::parse($mission->deadline_at, 'UTC')))
             || ($mission->point_event === 'content_insights'
                 && ! PointRules::qualifyingParent($mission->parent_mission_id, $member->id))) {
             return;

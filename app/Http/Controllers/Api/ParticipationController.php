@@ -12,7 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Support\MemberProgress;
 use App\Support\ParticipationAnalytics;
-use App\Support\PersonalDataCsv;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -96,66 +95,50 @@ class ParticipationController extends Controller
         $data = $request->validate([
             'member' => ['nullable', 'uuid:4'],
             'q' => ['nullable', 'string', 'max:255'],
-            'status' => ['nullable', 'in:invited,approved,active,suspended,completed,rejected,deleted'],
+            'status' => ['nullable', 'in:'.self::STATUSES],
         ]);
         $programModel = Program::query()->where('public_id', $program)->firstOrFail();
-        $members = ProgramMember::query()->forKol()->where('program_id', $programModel->id)
-            ->select(['id', 'public_id', 'user_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at'])
-            ->with('user:id,name,deleted_at')
+        $members = $this->members($programModel, $data)
             ->when($data['member'] ?? null, fn ($query, $id) => $query->where('public_id', $id))
-            ->when($data['q'] ?? null, fn ($query, $name) => $query->whereHas('user', fn ($user) => $user->where('name', 'like', '%'.$name.'%')))
-            ->when($data['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->orderBy('id')->simplePaginate(25)->withQueryString();
-        $members->getCollection()->each(fn (ProgramMember $member) => $member->setRelation('program', $programModel));
-        $progress = MemberProgress::forMembers($members->getCollection());
-        $stats = $this->report($program)->whereIn('pm.id', $members->getCollection()->modelKeys())
-            ->selectSub(DB::table('daily_checkins')->whereColumn('program_member_id', 'pm.id')
-                ->selectRaw('MAX(checked_in_at)'), 'last_checkin_at')->get()->keyBy('id');
-        $members->through(fn (ProgramMember $member) => [
-            'id' => $member->public_id,
-            'name' => $member->user->name,
-            'deleted_at' => $member->user->deleted_at,
-            'status' => $member->status,
-            'start_date' => $member->start_date,
-            'end_date' => $member->end_date,
-            'checkins' => (int) $stats[$member->public_id]->checkins,
-            'submitted_missions' => (int) $stats[$member->public_id]->submitted_missions,
-            'approved_missions' => (int) $stats[$member->public_id]->approved_missions,
-            'point_balance' => (int) $stats[$member->public_id]->point_balance,
-            'last_checkin_at' => $stats[$member->public_id]->last_checkin_at,
-            'progress' => $progress->get($member->public_id),
-        ]);
+        $rows = $this->rows($programModel, $members->getCollection());
+        $members->through(fn (ProgramMember $member) => $rows[$member->public_id]);
 
         return response()->json($members, 200, ['Cache-Control' => 'no-store']);
     }
 
+    // One CSV row per member: the participation table columns, then the detail-page recap, in the same order and wording as the screen.
     public function export(Request $request, string $program): StreamedResponse
     {
-        $filters = $request->validate(['scope' => ['sometimes', 'in:participation,analytics'],
-            'q' => ['nullable', 'string', 'max:255'], 'status' => ['nullable', 'in:invited,approved,active,suspended,completed,rejected,deleted']]);
-        if (($filters['scope'] ?? null) === 'analytics') {
-            $data = ParticipationAnalytics::forProgram(Program::query()->where('public_id', $program)->firstOrFail(), $this->analyticsFilters($request));
-            return PersonalDataCsv::download(['periode' => [array_intersect_key($data, array_flip(['from', 'to', 'timezone']))],
-                'ringkasan' => [$data['summary']], 'tren_checkin' => $data['checkin_trend'], 'performa_misi_top_10' => $data['mission_performance'],
-                'tipe_konten' => $data['content_types'], 'status_submission' => $data['submission_statuses']], 'reports-analytics.csv');
-        }
-        $report = $this->report($program)->addSelect('pm.id as cursor_id');
-        $report->when($filters['q'] ?? null, fn ($q, $name) => $q->where('u.name', 'like', '%'.$name.'%'))
-            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('pm.status', $status));
+        $filters = $request->validate(['q' => ['nullable', 'string', 'max:255'], 'status' => ['nullable', 'in:'.self::STATUSES]]);
+        $programModel = Program::query()->where('public_id', $program)->firstOrFail();
+        $members = $this->members($programModel, $filters);
 
-        return response()->streamDownload(function () use ($report): void {
+        return response()->streamDownload(function () use ($members, $programModel): void {
             $output = fopen('php://output', 'wb');
-            fputcsv($output, ['id', 'status', 'start_date', 'end_date', 'checkins', 'submitted_missions', 'approved_missions', 'point_balance', 'name', 'deleted_at'], escape: '');
+            fputcsv($output, ['id', 'no', 'nama_kol', 'hari_program', 'total_checkin', 'persentase_checkin', 'checkin_terakhir', 'status',
+                'status_program', 'periode_mulai', 'periode_selesai', 'checkin_tercatat', 'misi_submitted', 'misi_approved', 'misi_total', 'saldo_poin', 'tanggal_penghapusan'], escape: '');
+            $number = 0;
 
-            foreach ($report->lazyById(500, 'pm.id', 'cursor_id') as $row) {
-                $fields = (array) $row;
-                unset($fields['cursor_id']);
-                foreach ($fields as &$value) {
-                    if (is_string($value) && preg_match('/^[\s\p{Z}\x{FEFF}]*[=+@-]|^[\t\r\n]/u', $value)) $value = "'".$value;
+            $members->chunkById(500, function ($chunk) use ($output, $programModel, &$number): void {
+                $rows = $this->rows($programModel, $chunk);
+                foreach ($chunk as $member) {
+                    $row = $rows[$member->public_id];
+                    $progress = $row['progress'];
+                    $percentage = $progress['checkins']['percentage'] ?? null;
+                    $fields = [$member->public_id, ++$number, $row['name'], $this->programDay($row), $progress['checkins']['completed'] ?? '',
+                        $percentage === null ? 'Belum tersedia' : str_replace('.', ',', (string) $percentage).'%',
+                        $row['last_checkin_at'] ? CarbonImmutable::parse($row['last_checkin_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : 'Belum ada check-in',
+                        $row['status'] === 'active' ? 'Active' : 'Inactive', $row['status'], $row['start_date'], $row['end_date'], $row['checkins'],
+                        $row['submitted_missions'], $row['approved_missions'], $progress['missions']['total'] ?? '', $row['point_balance'],
+                        $row['deleted_at'] ? CarbonImmutable::parse($row['deleted_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : ''];
+                    foreach ($fields as &$value) {
+                        if (is_string($value) && preg_match('/^[\s\p{Z}\x{FEFF}]*[=+@-]|^[\t\r\n]/u', $value)) $value = "'".$value;
+                    }
+                    unset($value);
+                    fputcsv($output, $fields, escape: '');
                 }
-                unset($value);
-                fputcsv($output, $fields, escape: '');
-            }
+            });
 
             fclose($output);
         }, 'participation.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
@@ -168,6 +151,55 @@ class ParticipationController extends Controller
             ->orderByDesc('checkin_date')->simplePaginate(25, ['public_id as id', 'checkin_date', 'checked_in_at', 'source']);
 
         return response()->json($checkins, 200, ['Cache-Control' => 'no-store']);
+    }
+
+    private const STATUSES = 'invited,approved,active,suspended,completed,rejected,deleted,inactive';
+
+    // "inactive" is every status except active, so the screen only needs Active / Inactive.
+    private function members(Program $program, array $filters)
+    {
+        return ProgramMember::query()->forKol()->where('program_id', $program->id)
+            ->select(['id', 'public_id', 'user_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at'])
+            ->with('user:id,name,deleted_at')
+            ->when($filters['q'] ?? null, fn ($query, $name) => $query->whereHas('user', fn ($user) => $user->where('name', 'like', '%'.$name.'%')))
+            ->when($filters['status'] ?? null, fn ($query, $status) => $status === 'inactive' ? $query->where('status', '!=', 'active') : $query->where('status', $status));
+    }
+
+    private function rows(Program $program, $members): array
+    {
+        $members->each(fn (ProgramMember $member) => $member->setRelation('program', $program));
+        $progress = MemberProgress::forMembers($members);
+        $stats = $this->report($program->public_id)->whereIn('pm.id', $members->modelKeys())
+            ->selectSub(DB::table('daily_checkins')->whereColumn('program_member_id', 'pm.id')
+                ->selectRaw('MAX(checked_in_at)'), 'last_checkin_at')->get()->keyBy('id');
+
+        return $members->mapWithKeys(fn (ProgramMember $member) => [$member->public_id => [
+            'id' => $member->public_id,
+            'name' => $member->user->name,
+            'deleted_at' => $member->user->deleted_at,
+            'status' => $member->status,
+            'start_date' => $member->start_date,
+            'end_date' => $member->end_date,
+            'checkins' => (int) $stats[$member->public_id]->checkins,
+            'submitted_missions' => (int) $stats[$member->public_id]->submitted_missions,
+            'approved_missions' => (int) $stats[$member->public_id]->approved_missions,
+            'point_balance' => (int) $stats[$member->public_id]->point_balance,
+            'last_checkin_at' => $stats[$member->public_id]->last_checkin_at,
+            'progress' => $progress->get($member->public_id),
+        ]])->all();
+    }
+
+    private function programDay(array $row): string
+    {
+        $progress = $row['progress'];
+
+        return match (true) {
+            $row['status'] === 'deleted' => '—',
+            ! $progress || $progress['program_day'] === null => 'Belum tersedia',
+            $progress['state'] === 'pending_activation' => 'Menunggu aktivasi',
+            $progress['state'] === 'not_started' => 'Belum dimulai',
+            default => $progress['program_day'].'/'.$progress['total_days'].' hari',
+        };
     }
 
     private function report(string $program): Builder

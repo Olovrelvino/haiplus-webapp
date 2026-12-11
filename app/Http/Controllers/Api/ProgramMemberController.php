@@ -153,9 +153,37 @@ class ProgramMemberController extends Controller
     public function accounts(): JsonResponse
     {
         return response()->json(User::query()->where('role', User::MEMBER)->orderByDesc('id')
-            ->select(['public_id', 'name', 'status', 'deleted_at'])->simplePaginate(25)
-            ->through(fn (User $user) => ['id' => $user->public_id] + $user->only(['name', 'status', 'deleted_at'])),
+            ->select(['public_id', 'name', 'status', 'deleted_at', 'deactivated_at'])->simplePaginate(15)
+            ->through(fn (User $user) => ['id' => $user->public_id] + $user->only(['name', 'status', 'deleted_at', 'deactivated_at'])),
             200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function setAccountStatus(Request $request, string $account): JsonResponse
+    {
+        abort_if(array_diff(array_keys($request->all()), ['status']), 422);
+        $data = $request->validate(['status' => ['required', 'in:active,inactive']]);
+
+        $user = DB::transaction(function () use ($request, $account, $data): User {
+            $user = User::query()->where('role', User::MEMBER)->where('public_id', $account)->lockForUpdate()->firstOrFail();
+            abort_if($user->status === 'deleted', 409, 'Akun yang telah dihapus tidak dapat diubah.');
+            $isInactive = $user->deactivated_at !== null;
+            if ($data['status'] === 'inactive' && ! $isInactive) {
+                abort_unless($user->status === 'active', 409, 'Hanya akun Active yang dapat dinonaktifkan.');
+                $user->forceFill(['status' => 'inactive', 'deactivated_at' => now(), 'remember_token' => null,
+                    'auth_version' => $user->auth_version + 1])->save();
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            } elseif ($data['status'] === 'active' && $isInactive) {
+                $user->forceFill(['status' => 'active', 'deactivated_at' => null])->save();
+            } else {
+                return $user;
+            }
+            AuditLog::record($request->user()->id, 'kol_account.'.($data['status'] === 'inactive' ? 'deactivated' : 'activated'), 'user', $user->id,
+                'Operational admin changed KOL account status.', [], ['status' => $data['status']]);
+
+            return $user;
+        }, 3);
+
+        return response()->json(['data' => ['id' => $user->public_id, 'account_status' => $user->deactivated_at === null ? 'active' : 'inactive']]);
     }
 
     public function store(Request $request): JsonResponse
@@ -204,28 +232,43 @@ class ProgramMemberController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $filters = $request->validate(['status' => ['sometimes', 'in:active,suspended,deleted']]);
-        $userColumns = ['id', 'public_id', 'name', 'phone', 'phone_e164', 'instagram_handle', 'tiktok_handle', 'deleted_at'];
+        $filters = $request->validate([
+            'status' => ['sometimes', 'in:active,suspended'],
+            'account' => ['sometimes', 'in:active,inactive'],
+            'member' => ['sometimes', 'uuid'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'sort' => ['sometimes', 'in:name,start_date,status'],
+            'direction' => ['sometimes', 'in:asc,desc'],
+        ]);
+        $inactive = ($filters['account'] ?? null) === 'inactive';
+        $userColumns = ['id', 'public_id', 'name', 'phone', 'phone_e164', 'instagram_handle', 'tiktok_handle', 'deleted_at', 'status', 'deactivated_at'];
         if (Schema::hasColumn('users', 'gender')) {
             $userColumns[] = 'gender';
         }
+        $direction = $filters['direction'] ?? 'asc';
         $members = ProgramMember::query()
             ->select(['id', 'public_id', 'user_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at', 'self_registered_at'])
-            ->forKol()->with(['user' => fn ($query) => $query->select($userColumns), 'program:id,public_id,name,timezone'])
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status));
-        if (! isset($filters['status']) || $filters['status'] === 'deleted') {
-            $members->unionAll(DB::table('users')->where('role', User::MEMBER)->where('status', 'deleted')
-                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('program_members')->whereColumn('user_id', 'users.id'))
-                ->selectRaw("NULL as id, public_id, id as user_id, NULL as program_id, status, NULL as start_date, NULL as end_date, NULL as joined_at, NULL as self_registered_at"));
-        }
-        $members = $members->orderBy('id')->orderBy('public_id')->simplePaginate(25)->withQueryString();
-        $progress = \App\Support\MemberProgress::forMembers($members->getCollection()->filter(fn ($member) => $member->program_id !== null));
+            ->forKol()->whereRelation('user', fn ($user) => $user->where('status', '<>', 'deleted')
+                ->when(! isset($filters['member']) && isset($filters['account']), fn ($query) => $query->when($inactive, fn ($inner) => $inner->whereNotNull('deactivated_at'), fn ($inner) => $inner->whereNull('deactivated_at'))))
+            ->when($filters['member'] ?? null, fn ($query, $id) => $query->where('public_id', $id))
+            ->with(['user' => fn ($query) => $query->select($userColumns), 'program:id,public_id,name,timezone'])
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when(trim((string) ($filters['q'] ?? '')) !== '', fn ($query) => $query->whereRelation('user', 'name', 'like',
+                '%'.addcslashes(trim($filters['q']), '%_\\').'%'));
+        match ($filters['sort'] ?? null) {
+            'name' => $members->orderBy(User::query()->select('name')->whereColumn('users.id', 'program_members.user_id'), $direction),
+            'start_date' => $members->orderBy('start_date', $direction),
+            'status' => $members->orderBy('status', $direction),
+            default => null,
+        };
+        $members = $members->orderBy('id')->simplePaginate(15)->withQueryString();
+        $progress = \App\Support\MemberProgress::forMembers($members->getCollection());
         $members->through(fn (ProgramMember $member) => [
                 'id' => $member->public_id,
                 'user_id' => $member->user->public_id,
                 'program_id' => $member->program?->public_id,
                 'self_registered' => $member->self_registered_at !== null,
-                'deleted_at' => $member->user->deleted_at,
+                'account_status' => $member->user->deactivated_at === null ? ($member->user->status === 'active' ? 'active' : 'pending') : 'inactive',
                 'user' => ['id' => $member->user->public_id, 'name' => $member->user->name,
                     'phone' => $member->user->phone_e164 ?? $member->user->phone,
                     'gender' => $member->user->gender,

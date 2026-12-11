@@ -65,7 +65,7 @@ class User extends Authenticatable
 
     public function canAccessHai(): bool
     {
-        if ($this->status !== 'active') {
+        if ($this->status !== 'active' || $this->deactivated_at !== null) {
             return false;
         }
 

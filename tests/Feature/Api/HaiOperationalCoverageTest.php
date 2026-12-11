@@ -57,10 +57,10 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.0.id', $first->public_id)->assertJsonPath('data.0.name', 'First');
         $this->getJson("$programs?page=2")->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $last->public_id)->assertJsonPath('next_page_url', null);
-        $this->getJson($enrollments)->assertOk()->assertJsonCount(25, 'data')
+        $this->getJson($enrollments)->assertOk()->assertJsonCount(15, 'data')
             ->assertJsonPath('data.0.id', $firstEnrollment->public_id);
-        $this->getJson("$enrollments?page=2")->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $lastEnrollment->public_id)->assertJsonPath('next_page_url', null);
+        $this->getJson("$enrollments?page=2")->assertOk()->assertJsonCount(11, 'data')
+            ->assertJsonPath('data.10.id', $lastEnrollment->public_id)->assertJsonPath('next_page_url', null);
     }
 
     public function test_retired_account_intake_preserves_legacy_identity(): void
@@ -219,13 +219,16 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.0.submitted_missions', 1)->assertJsonPath('data.0.approved_missions', 1)
             ->assertJsonPath('data.0.point_balance', 19)->assertJsonPath('data.1.point_balance', 0)
             ->assertJsonMissing(['id' => $foreign->public_id]);
+        $this->getJson("$route?status=active")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $owner->public_id);
+        $this->getJson("$route?status=inactive")->assertOk()->assertJsonMissing(['id' => $owner->public_id]);
         $this->getJson("$route?page=21")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $last->public_id);
         $this->getJson('/api/admin/programs/'.Str::uuid().'/participation/export')->assertNotFound();
         $body = $this->getJson($export)->assertOk()->assertDownload('participation.csv')->streamedContent();
         $csv = array_map(static fn ($line) => str_getcsv($line, escape: ''), preg_split('/\r?\n/', trim($body)));
         $this->assertCount(502, $csv);
         $this->assertCount(501, array_unique(array_column(array_slice($csv, 1), 0)));
-        $this->assertSame([$owner->public_id, 'active', '2026-11-01', '2027-01-29', '1', '1', '1', '19', $owner->user->name, ''], $csv[1]);
+        $this->assertSame([$owner->public_id, '1', $owner->user->name, '1', 'Active', 'active', '2026-11-01', '2027-01-29', '1', '1', '1', '19'],
+            [$csv[1][0], $csv[1][1], $csv[1][2], $csv[1][4], $csv[1][7], $csv[1][8], $csv[1][9], $csv[1][10], $csv[1][11], $csv[1][12], $csv[1][13], $csv[1][15]]);
         $this->assertSame($last->public_id, $csv[501][0]);
         $this->assertNotContains($foreign->public_id, array_column($csv, 0));
     }

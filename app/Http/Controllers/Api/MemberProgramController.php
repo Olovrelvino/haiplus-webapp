@@ -56,6 +56,7 @@ class MemberProgramController extends Controller
         $reminders = DB::table('mission_assignments as a')
             ->join('missions as m', 'm.id', '=', 'a.mission_id')
             ->where('a.program_member_id', $member->id)->whereIn('a.status', ['to_do', 'revision'])
+            ->where('a.due_at', '>=', now())
             ->where('m.program_id', $member->program_id)
             ->orderBy('a.due_at')->orderBy('a.id')
             ->limit(25)->get(['a.public_id as id', 'm.title', 'a.status', 'a.due_at']);

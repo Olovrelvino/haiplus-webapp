@@ -88,10 +88,15 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $base = $this->memberAssignments($owner);
         $this->getJson($base)->assertUnauthorized();
         $this->actingAs($this->admin())->getJson($base)->assertForbidden();
-        $this->actingAs($owner->user)->getJson($base)->assertOk()->assertJsonCount(2, 'data')
+        $this->actingAs($owner->user)->getJson($base)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $next->public_id)->assertJsonPath('data.0.overdue', false)
+            ->assertJsonPath('data.0.status', 'submitted')->assertJsonPath('counts.overdue', 1)
+            ->assertJsonPath('counts.submitted', 1)->assertJsonPath('counts.all', 1);
+        $this->getJson("$base?status=overdue")->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $late->public_id)->assertJsonPath('data.0.overdue', true)
-            ->assertJsonPath('data.0.status', 'to_do')->assertJsonPath('data.1.id', $next->public_id)
-            ->assertJsonPath('data.1.overdue', false)->assertJsonPath('data.1.status', 'submitted');
+            ->assertJsonPath('data.0.status', 'to_do');
+        $this->getJson("$base?status=to_do")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$base?status=bogus")->assertUnprocessable();
         $this->getJson("$base/{$foreign->public_id}")->assertNotFound();
         $detail = $this->getJson("$base/{$next->public_id}")->assertOk()
             ->assertJsonPath('data.program_member_id', $owner->public_id)
@@ -150,17 +155,15 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         ];
     }
 
-    public function test_submission_applies_late_policies_and_preserves_versions(): void
+    public function test_submission_rejects_overdue_even_when_legacy_late_flags_allow_it_and_preserves_versions(): void
     {
         $owner = $this->member();
         $this->consent($owner, 'program_terms');
-        $late = $this->mission($owner->program, ['late_submission_allowed' => true]);
-        $revisable = $this->mission($owner->program, ['late_revision_allowed' => true]);
         $date = '2026-11-26 00:00:00';
-        $blockedInitial = $this->assignment($owner, $revisable, due: $date);
-        $blockedRevision = $this->assignment($owner, $late, 'revision', $date);
-        $initial = $this->assignment($owner, $this->mission($owner->program, ['late_submission_allowed' => true]), due: $date);
-        $revision = $this->assignment($owner, $this->mission($owner->program, ['late_revision_allowed' => true]), 'revision', $date);
+        $blockedInitial = $this->assignment($owner, $this->mission($owner->program, ['late_submission_allowed' => true]), due: $date);
+        $blockedRevision = $this->assignment($owner, $this->mission($owner->program, ['late_revision_allowed' => true]), 'revision', $date);
+        $initial = $this->assignment($owner, $this->mission($owner->program));
+        $revision = $this->assignment($owner, $this->mission($owner->program), 'revision');
         $prior = $this->submission($revision, status: 'revision');
         $base = $this->memberAssignments($owner);
 
@@ -315,7 +318,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->actingAs($owner->user)->getJson($memberRoute.'/'.$assignment->public_id.'?history_page=2')
             ->assertOk()->assertJsonCount(1, 'data.submissions')->assertJsonPath('data.latest_submission.version', 21);
         $this->getJson($memberRoute.'?per_page=51')->assertUnprocessable();
-        $this->getJson($memberRoute)->assertOk()->assertJsonPath('per_page', 20);
+        $this->getJson($memberRoute)->assertOk()->assertJsonPath('per_page', 15);
     }
 
     public function test_admin_assignment_preview_preserves_ordered_versions_and_rejects_inconsistent_program(): void
@@ -426,6 +429,7 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $peer = $this->member($member->program);
         $this->consent($member, 'program_terms');
         $pending = $this->assignment($member, due: '2026-11-28 12:00:00');
+        $this->assignment($member, due: '2026-11-27 12:00:00'); // overdue: hidden from the reminders
         $revision = $this->assignment($member, status: 'revision');
         $this->assignment($member, status: 'submitted');
         $this->assignment($member, status: 'approved');
@@ -471,10 +475,14 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $foreign = $this->mission($other->program);
         $filtered = "$route?program_id={$owner->program->public_id}";
         $this->getJson($route)->assertOk()->assertJsonPath('data.0.id', $foreign->public_id);
-        $this->getJson($filtered)->assertOk()->assertJsonCount(25, 'data')
-            ->assertJsonPath('data.0.id', $last->public_id)->assertJsonMissing(['id' => $foreign->public_id]);
-        $this->getJson("$filtered&page=2")->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $first->public_id);
+        $this->getJson($filtered)->assertOk()->assertJsonCount(15, 'data')
+            ->assertJsonPath('data.0.id', $last->public_id)->assertJsonMissing(['id' => $foreign->public_id])
+            ->assertJsonPath('counts.published', 26);
+        $this->getJson("$filtered&page=2")->assertOk()->assertJsonCount(11, 'data')
+            ->assertJsonPath('data.10.id', $first->public_id);
+        $this->getJson("$filtered&q=Last")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $last->public_id);
+        $this->getJson("$filtered&status=overdue")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$filtered&status=bogus")->assertUnprocessable();
     }
 
     public function test_mission_authoring_checks_roles_input_and_delegation_and_preserves_assigned_program(): void
@@ -531,6 +539,140 @@ class HaiMissionCoverageTest extends HaiApiTestCase
             'brief' => 'New brief', 'status' => 'published', 'point_value' => 50]);
         $this->assertDatabaseHas('mission_assignments', ['mission_id' => $mission->id,
             'program_member_id' => $member->id, 'status' => 'to_do', 'due_at' => '2026-11-28 18:00:00']);
+    }
+
+    public function test_admin_deletes_mission_by_archiving_and_preserves_submission_and_point_history(): void
+    {
+        $member = $this->member();
+        $this->consent($member, 'program_terms');
+        $mission = $this->mission($member->program);
+        $pending = $this->assignment($member, $mission);
+        $done = $this->assignment($member, $this->mission($member->program), 'submitted');
+        $submission = $this->submission($done);
+        $archivedWithHistory = $done->mission_id;
+        $route = '/api/admin/missions/'.$mission->public_id;
+
+        $this->deleteJson($route)->assertUnauthorized();
+        $this->actingAs($member->user)->deleteJson($route)->assertForbidden();
+        $this->actingAs($this->admin());
+        $this->deleteJson($route)->assertNoContent();
+        $this->deleteJson($route)->assertNoContent();
+        $this->deleteJson('/api/admin/missions/'.Str::uuid())->assertNotFound();
+        $this->deleteJson('/api/admin/missions/'.DB::table('missions')->where('id', $archivedWithHistory)->value('public_id'))->assertNoContent();
+
+        $this->assertDatabaseHas('missions', ['id' => $mission->id, 'status' => 'archived']);
+        $this->assertDatabaseHas('mission_assignments', ['id' => $pending->id]);
+        $this->assertDatabaseHas('mission_submissions', ['id' => $submission->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'mission.archived', 'entity_id' => $mission->id]);
+        $this->getJson('/api/admin/missions?program_id='.$member->program->public_id)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/mission-assignments/'.$done->public_id)->assertOk()->assertJsonPath('data.latest_submission.id', $submission->public_id);
+        $this->actingAs($member->user);
+        $base = $this->memberAssignments($member);
+        $this->getJson($base)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $done->public_id);
+        $this->postJson("$base/{$pending->public_id}/submissions")->assertConflict();
+    }
+
+    public function test_admin_mission_overdue_tab_separates_published_missions_past_their_deadline(): void
+    {
+        $member = $this->member();
+        $live = $this->mission($member->program, attributes: ['title' => 'Live', 'deadline_at' => now()->addDay()]);
+        $expired = $this->mission($member->program, attributes: ['title' => 'Expired', 'deadline_at' => now()->subDay()]);
+        $draft = $this->mission($member->program, attributes: ['title' => 'Draft', 'status' => 'draft', 'deadline_at' => now()->subDay()]);
+        $route = '/api/admin/missions?program_id='.$member->program->public_id;
+        $this->actingAs($this->admin());
+
+        $this->getJson($route)->assertOk()->assertJsonCount(2, 'data')->assertJsonMissing(['id' => $expired->public_id])
+            ->assertJsonPath('counts', ['draft' => 1, 'published' => 1, 'overdue' => 1]);
+        $this->getJson("$route&status=overdue")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $expired->public_id);
+        $this->getJson("$route&status=published")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $live->public_id);
+        $this->getJson("$route&mission={$expired->public_id}")->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_admin_toggles_kol_account_status_and_inactive_accounts_cannot_authenticate(): void
+    {
+        $member = $this->member();
+        $other = $this->member($member->program);
+        $email = $member->user->email;
+        $admin = $this->admin();
+        $route = '/api/admin/kol-accounts/'.$member->user->public_id.'/status';
+
+        $this->patchJson($route, ['status' => 'inactive'])->assertUnauthorized();
+        $this->actingAs($member->user)->patchJson($route, ['status' => 'inactive'])->assertForbidden();
+        $this->actingAs($admin)->patchJson($route, ['status' => 'banned'])->assertUnprocessable();
+        $this->patchJson('/api/admin/kol-accounts/'.$admin->public_id.'/status', ['status' => 'inactive'])->assertNotFound();
+        $this->patchJson($route, ['status' => 'inactive'])->assertOk()->assertJsonPath('data.account_status', 'inactive');
+        $this->patchJson($route, ['status' => 'inactive'])->assertOk();
+
+        $this->assertDatabaseHas('users', ['id' => $member->user_id, 'status' => 'inactive']);
+        $this->assertNotNull($member->user->fresh()->deactivated_at);
+        $this->assertDatabaseHas('program_members', ['id' => $member->id, 'status' => 'active']);
+        $this->assertFalse($member->user->fresh()->canAccessHai());
+        $list = '/api/admin/program-members';
+        $this->getJson($list)->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson("$list?account=active")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $other->public_id)
+            ->assertJsonPath('data.0.account_status', 'active');
+        $this->getJson("$list?account=inactive")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $member->public_id)
+            ->assertJsonPath('data.0.account_status', 'inactive');
+        $this->getJson("$list?q=".urlencode($member->user->name).'&account=inactive')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("$list?account=bogus")->assertUnprocessable();
+        $this->postJson('/api/logout');
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/login', ['email' => $email, 'password' => 'password'])->assertUnprocessable();
+
+        $this->actingAs($admin)->patchJson($route, ['status' => 'active'])->assertOk()->assertJsonPath('data.account_status', 'active');
+        $this->assertNull($member->user->fresh()->deactivated_at);
+        $this->assertSame('active', $member->user->fresh()->status);
+        $this->getJson($list)->assertOk()->assertJsonCount(2, 'data');
+    }
+
+    public function test_open_ended_mission_without_assignment_window_assigns_by_duration_and_validates_schedule(): void
+    {
+        $program = $this->program(['status' => 'active']);
+        $member = $this->member($program);
+        $admin = $this->admin();
+        $payload = ['program_id' => $program->public_id, 'title' => 'Open ended', 'type' => 'story', 'brief' => 'Brief',
+            'status' => 'published', 'publish_at' => '2026-11-27T18:00:00+00:00', 'mission_duration_days' => 3,
+            'evidence' => ['mode' => 'link', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
+        $this->actingAs($admin);
+
+        $this->postJson('/api/admin/missions', array_diff_key($payload, ['mission_duration_days' => 1]))->assertUnprocessable()->assertJsonValidationErrors('mission_duration_days');
+        $this->postJson('/api/admin/missions', $payload + ['assignment_end_at' => '2026-11-27T17:00:00+00:00'])->assertUnprocessable()->assertJsonValidationErrors('assignment_end_at');
+        $id = $this->postJson('/api/admin/missions', $payload)->assertCreated()->assertJsonPath('data.assignment_end_at', null)
+            ->assertJsonPath('data.recipient_count', 1)->assertJsonPath('data.overdue', false)->json('data.id');
+        $this->assertDatabaseHas('missions', ['public_id' => $id, 'assignment_end_at' => null, 'deadline_at' => null]);
+        $assignment = DB::table('mission_assignments')->where('program_member_id', $member->id)->first();
+        $this->assertSame(3, (int) \Carbon\CarbonImmutable::parse($assignment->assigned_at)->diffInDays(\Carbon\CarbonImmutable::parse($assignment->due_at)));
+
+        $late = $this->member($program);
+        \App\Support\AutomaticMissionAssignment::forMember($late);
+        $this->assertDatabaseCount('mission_assignments', 2);
+        $route = '/api/admin/missions?program_id='.$program->public_id;
+        $this->getJson($route)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('counts.published', 1)->assertJsonPath('counts.overdue', 0);
+        $this->putJson("/api/admin/missions/$id", $payload + ['assignment_end_at' => '2026-12-31T00:00:00+00:00'])->assertOk()
+            ->assertJsonPath('data.assignment_end_at', '2026-12-31 00:00:00');
+    }
+
+    public function test_mission_overdue_follows_assignment_duration_not_the_assignment_window_date(): void
+    {
+        $member = $this->member();
+        $mission = $this->mission($member->program, attributes: ['title' => 'Duration based',
+            'assignment_end_at' => now()->subDay(), 'deadline_at' => now()->addDays(2)]);
+        $open = $this->assignment($member, $mission, due: now()->addHours(5)->toDateTimeString());
+        $route = '/api/admin/missions?program_id='.$member->program->public_id;
+        $this->actingAs($this->admin());
+
+        $this->getJson($route)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.overdue', false);
+        $this->getJson("$route&status=overdue")->assertOk()->assertJsonCount(0, 'data');
+
+        DB::table('mission_assignments')->where('id', $open->id)->update(['due_at' => now()->subMinute()]);
+        $this->getJson($route)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$route&status=overdue")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.overdue', true)
+            ->assertJsonPath('counts.overdue', 1)->assertJsonPath('counts.published', 0);
+
+        DB::table('mission_assignments')->where('id', $open->id)->update(['status' => 'submitted']);
+        $late = $this->assignment($this->member($member->program), $mission, due: now()->addHour()->toDateTimeString());
+        $this->getJson("$route&status=overdue")->assertOk()->assertJsonCount(0, 'data');
+        $this->assertNotNull($late);
     }
 
     public function test_guests_cannot_edit_missions(): void

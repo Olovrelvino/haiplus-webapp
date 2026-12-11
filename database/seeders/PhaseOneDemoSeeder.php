@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\User;
 use App\Support\PointRules;
 use App\Support\SelfRegistration;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -42,8 +43,10 @@ class PhaseOneDemoSeeder extends Seeder
             $member = $user->programMemberships()->sole();
             $day = $cohort->start_date;
             DB::table('daily_checkins')->insert(['program_member_id' => $member->id, 'checkin_date' => $day, 'checked_in_at' => now(), 'source' => 'member']);
-            foreach (['64.90', '64.75'] as $weight) {
-                DB::table('weight_entries')->insert(['program_member_id' => $member->id, 'measured_on' => $day, 'weight_kg' => $weight, 'created_at' => now()]);
+            // One entry per member per day (unique program_member_id + measured_on), so seed two consecutive days.
+            foreach (['64.90', '64.75'] as $offset => $weight) {
+                DB::table('weight_entries')->insert(['program_member_id' => $member->id,
+                    'measured_on' => CarbonImmutable::parse($day)->addDays($offset)->toDateString(), 'weight_kg' => $weight, 'created_at' => now()]);
             }
             DB::table('activity_logs')->insert(['program_member_id' => $member->id, 'activity_type' => 'walking', 'activity_date' => $day,
                 'duration_minutes' => 30, 'notes' => 'Data sintetis demonstrasi lokal.', 'created_at' => now(), 'updated_at' => now()]);

@@ -52,7 +52,6 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
         Route::patch('/admin/account', [SessionController::class, 'updateAccount'])->middleware('can:manage-program-members');
         Route::patch('/admin/account/password', [SessionController::class, 'updatePassword'])->middleware(['can:manage-program-members', 'throttle:hai-login']);
         Route::get('/member/registration', [RegistrationController::class, 'accountData'])->middleware('can:access-own-privacy');
-        Route::delete('/member/account', [PrivacyController::class, 'eraseAccount'])->middleware('can:access-own-privacy');
         Route::delete('/member/registration', [RegistrationController::class, 'eraseAccountData'])->middleware('can:access-own-privacy');
         Route::get('/member/message-deliveries', [MessageDeliveryController::class, 'index'])->middleware('can:access-own-privacy');
         Route::prefix('member/programs/{membership}')->middleware('can:access-own-privacy')->group(function (): void {
@@ -134,6 +133,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::delete('/point-rules/{rule}', [PointRuleController::class, 'destroy']);
             Route::patch('/member-accounts/{account}', [ProgramMemberController::class, 'updateAccount']);
             Route::get('/kol-accounts', [ProgramMemberController::class, 'accounts']);
+            Route::patch('/kol-accounts/{account}/status', [ProgramMemberController::class, 'setAccountStatus']);
             Route::patch('/program-members/{programMember}', [ProgramMemberController::class, 'update']);
             Route::post('/program-members/{programMember}/transitions', [ProgramMemberController::class, 'transition']);
             Route::post('/program-members/{programMember}/invitations', [ActivationController::class, 'invite'])->middleware('throttle:hai-invitations');

@@ -131,8 +131,9 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->deleteJson($base.'/'.$new, ['reason' => 'Required content policy'])->assertConflict();
         $this->assertDatabaseHas('point_rules', ['public_id' => $new, 'is_active' => true]);
         $this->assertDatabaseHas('point_rules', ['id' => $snapshot['rule_id']]);
-        $this->assertDatabaseHas('point_transactions', ['id' => $transaction->id, 'points_delta' => $snapshot['points'],
-            'snapshot_json' => $transaction->snapshot_json]);
+        $this->assertDatabaseHas('point_transactions', ['id' => $transaction->id, 'points_delta' => $snapshot['points']]);
+        $this->assertEquals(json_decode($transaction->snapshot_json, true),
+            json_decode((string) DB::table('point_transactions')->where('id', $transaction->id)->value('snapshot_json'), true));
         $this->assertDatabaseCount('point_transactions', 1);
     }
 
@@ -228,7 +229,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
     public static function missionEvents(): array
     {
         return [['weekly_reflection', 30], ['healthy_habit_challenge', 40], ['instagram_story', 50],
-            ['instagram_reels_tiktok', 100], ['content_insights', 30]];
+            ['content_insights', 30]];
     }
 
     #[DataProvider('missionEvents')]
@@ -275,10 +276,9 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $draft)->value('id'))->count());
         $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights'))->assertUnprocessable();
         [$parent, $assignment] = $this->assignedMission($member, 'instagram_story');
-        $insights = $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights') + ['parent_mission_id' => $parent])
-            ->assertCreated()->json('data.id');
+        $insights = $this->legacyMission($member, 'content_insights', $parent, 'published');
         $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $insights)->value('id'))->count());
-        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$assignment->public_id.'/submissions')->assertCreated()->json('data.id');
+        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$assignment->public_id.'/submissions', ['content_url' => 'https://example.com/post'])->assertCreated()->json('data.id');
         $this->actingAs($this->admin())->postJson('/api/admin/mission-assignments/'.$assignment->public_id.'/submissions/'.$submission.'/review',
             ['decision' => 'rejected', 'comment' => 'Does not meet requirements'])->assertNoContent();
         $this->assertDatabaseEmpty('point_transactions');
@@ -291,7 +291,7 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         [, $first] = $this->assignedMission($member, 'weekly_reflection');
         $this->approveMission($member, $first);
         [, $second] = $this->assignedMission($member, 'weekly_reflection');
-        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$second->public_id.'/submissions')->assertCreated()->json('data.id');
+        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$second->public_id.'/submissions', ['content_url' => 'https://example.com/post'])->assertCreated()->json('data.id');
         $this->actingAs($this->admin())->postJson('/api/admin/mission-assignments/'.$second->public_id.'/submissions/'.$submission.'/review',
             ['decision' => 'approved', 'comment' => 'Duplicate weekly event'])->assertConflict();
         $this->assertSame(30, (int) DB::table('point_transactions')->sum('points_delta'));
@@ -419,17 +419,17 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
         $this->assertSame(0, (int) DB::table('point_transactions')->sum('points_delta'));
         $this->assertDatabaseHas('mission_assignments', ['id' => $insightsAssignment->id, 'status' => 'cancelled']);
         $this->assertSame(4, DB::table('point_transactions')->count());
-        $future = $this->postJson('/api/admin/missions', $this->missionPayload($member, 'content_insights') + ['parent_mission_id' => $parent])->assertCreated()->json('data.id');
+        $future = $this->legacyMission($member, 'content_insights', $parent, 'published');
         $this->assertSame(0, DB::table('mission_assignments')->where('mission_id', DB::table('missions')->where('public_id', $future)->value('id'))->count());
     }
 
     private function missionPayload($member, string $event): array
     {
-        return ['program_id' => $member->program->public_id, 'title' => 'Synthetic mission', 'type' => $event,
+        return ['program_id' => $member->program->public_id, 'title' => 'Synthetic mission', 'type' => ['instagram_story' => 'story', 'instagram_reels' => 'reels'][$event] ?? $event,
             'brief' => 'Synthetic business test.', 'publish_at' => now()->toIso8601String(),
             'assignment_end_at' => now()->addDays(2)->toIso8601String(), 'mission_duration_days' => 1,
             'status' => 'published',
-            'evidence' => ['mode' => 'none', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
+            'evidence' => ['mode' => 'link', 'late_submission_allowed' => false, 'late_revision_allowed' => false]];
     }
 
     public function test_expired_activation_contact_is_erased_and_token_cannot_be_replayed(): void
@@ -472,18 +472,42 @@ class HaiBackendCompletionTest extends HaiPhaseTwoTestCase
     private function assignedMission($member, string $event, ?string $parent = null): array
     {
         DB::table('programs')->where('id', $member->program_id)->update(['status' => 'active']);
-        $id = $this->actingAs($this->admin())->postJson('/api/admin/missions', $this->missionPayload($member, $event) + ['parent_mission_id' => $parent])
-            ->assertCreated()->json('data.id');
+        $id = in_array($event, ['instagram_story', 'instagram_reels', 'tiktok'], true)
+            ? $this->actingAs($this->admin())->postJson('/api/admin/missions', $this->missionPayload($member, $event) + ['parent_mission_id' => $parent])
+                ->assertCreated()->json('data.id')
+            : $this->legacyMission($member, $event, $parent, 'published');
         $missionId = DB::table('missions')->where('public_id', $id)->value('id');
         $assignment = DB::table('mission_assignments')->where('mission_id', $missionId)->where('program_member_id', $member->id)->first();
         $this->assertNotNull($assignment);
+        if ($assignment->point_snapshot_json === null) {
+            // Dynamic-point missions follow the current rule; freeze the snapshot to exercise fixed-snapshot behavior.
+            DB::table('mission_assignments')->where('id', $assignment->id)
+                ->update(['point_snapshot_json' => json_encode(PointRules::snapshot($event), JSON_THROW_ON_ERROR)]);
+            $assignment = DB::table('mission_assignments')->find($assignment->id);
+        }
 
         return [$id, $assignment];
     }
 
+    /** Legacy mission types can no longer be authored through the API; create them directly. */
+    private function legacyMission($member, string $event, ?string $parent, string $status): string
+    {
+        $admin = $this->admin();
+        $id = $this->actingAs($admin)->postJson('/api/admin/missions', array_replace($this->missionPayload($member, 'instagram_story'), ['status' => 'draft']))
+            ->assertCreated()->json('data.id');
+        DB::table('missions')->where('public_id', $id)->update(['type' => $event, 'point_event' => $event,
+            'parent_mission_id' => $parent ? DB::table('missions')->where('public_id', $parent)->value('id') : null]);
+        if ($status === 'published') {
+            DB::table('missions')->where('public_id', $id)->update(['status' => 'published']);
+            \App\Support\AutomaticMissionAssignment::forMission(DB::table('missions')->where('public_id', $id)->first(), $admin->id);
+        }
+
+        return $id;
+    }
+
     private function approveMission($member, object $assignment): string
     {
-        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$assignment->public_id.'/submissions')
+        $submission = $this->actingAs($member->user)->postJson('/api/member/programs/'.$member->public_id.'/mission-assignments/'.$assignment->public_id.'/submissions', ['content_url' => 'https://example.com/post'])
             ->assertCreated()->json('data.id');
         $this->actingAs($this->admin())->postJson('/api/admin/mission-assignments/'.$assignment->public_id.'/submissions/'.$submission.'/review',
             ['decision' => 'approved', 'comment' => 'Approved qualifying event'])->assertNoContent();

@@ -31,7 +31,7 @@ class LeaderboardController extends Controller
         $configuredLimit = filter_var($settings['limit'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         abort_unless($configuredLimit && in_array($settings['tie_rule'], ['shared_rank', 'earliest_credit'], true), 503,
             'The leaderboard policy is unavailable.');
-        $limit = $member === null ? $configuredLimit : 50;
+        $limit = $member === null ? min($configuredLimit, 50) : 50;
         $page = $member === null ? 1 : (int) ($request->validate([
             'page' => ['sometimes', 'integer', 'between:1,5'],
         ])['page'] ?? 1);

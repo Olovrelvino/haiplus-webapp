@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ProgramMember;
 use App\Models\User;
-use App\Support\AccountDeletion;
 use App\Support\AuditLog;
 use App\Support\MemberConsent;
 use App\Support\PrivateMedia;
@@ -13,23 +12,11 @@ use App\Support\PersonalDataCsv;
 use App\Support\TrackerAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 class PrivacyController extends Controller
 {
     private const TABLES = ['weights' => 'weight_entries', 'activities' => 'activity_logs', 'photos' => 'progress_photos'];
-
-    public function eraseAccount(Request $request)
-    {
-        AccountDeletion::erase($request->user());
-        $request->user()->refresh();
-        Auth::guard('web')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return response()->noContent();
-    }
 
     public function update(Request $request, string $membership, string $kind, string $entry)
     {

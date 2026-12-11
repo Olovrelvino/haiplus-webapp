@@ -81,7 +81,7 @@ class HaiSecurityTest extends TestCase
         $rows = explode("\n", trim($csv));
         $row = str_getcsv($rows[1], escape: '');
         $this->assertSame($member->public_id, $row[0]);
-        $this->assertCount(10, $row);
+        $this->assertCount(17, $row);
     }
 
     public function test_valid_photos_and_signatures_still_require_role_ownership_and_the_correct_parent(): void

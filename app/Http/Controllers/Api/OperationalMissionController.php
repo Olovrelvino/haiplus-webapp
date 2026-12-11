@@ -20,15 +20,57 @@ use Illuminate\Validation\Rule;
 
 class OperationalMissionController extends Controller
 {
+    /**
+     * A published mission is overdue once its assignment window has closed and no assignee can
+     * still submit (every open assignment is past its personal due date = assigned_at + duration).
+     */
+    private const OVERDUE_SQL = "(missions.status = 'published' AND COALESCE(COALESCE(missions.assignment_end_at, missions.deadline_at) < ?, 0)
+        AND NOT EXISTS (SELECT 1 FROM mission_assignments oa WHERE oa.mission_id = missions.id
+            AND oa.status IN ('to_do', 'revision') AND oa.due_at >= ?))";
+
     public function index(Request $request): JsonResponse
     {
-        $filters = $request->validate(['program_id' => ['bail', 'sometimes', 'string', PublicId::RULE, 'exists:programs,public_id']]);
-        $missions = $this->missions()
+        $filters = $request->validate([
+            'program_id' => ['bail', 'sometimes', 'string', PublicId::RULE, 'exists:programs,public_id'],
+            'status' => ['sometimes', 'in:draft,published,overdue'],
+            'mission' => ['sometimes', 'uuid'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'sort' => ['sometimes', 'in:title,deadline_at,publish_at'],
+            'direction' => ['sometimes', 'in:asc,desc'],
+        ]);
+        $now = now();
+        $query = $this->missions()->where('missions.status', '<>', 'archived')
             ->when(isset($filters['program_id']), fn (Builder $query) => $query->where('programs.public_id', $filters['program_id']))
-            ->orderByDesc('missions.id')->simplePaginate(25)
+            ->when(trim((string) ($filters['q'] ?? '')) !== '', fn (Builder $query) => $query->where('missions.title', 'like',
+                '%'.addcslashes(trim($filters['q']), '%_\\').'%'));
+        $overdue = self::OVERDUE_SQL;
+        $summary = $this->missionBase($filters)->selectRaw("COALESCE(SUM(CASE WHEN missions.status = 'draft' THEN 1 ELSE 0 END), 0) as draft,
+            COALESCE(SUM(CASE WHEN missions.status = 'published' AND NOT ($overdue) THEN 1 ELSE 0 END), 0) as published,
+            COALESCE(SUM(CASE WHEN $overdue THEN 1 ELSE 0 END), 0) as overdue", [$now, $now, $now, $now])->first();
+        $status = $filters['status'] ?? null;
+        $query->when($filters['mission'] ?? null, fn (Builder $q, $id) => $q->where('missions.public_id', $id))
+            ->when($status === 'draft', fn (Builder $q) => $q->where('missions.status', 'draft'))
+            ->when($status === 'published', fn (Builder $q) => $q->where('missions.status', 'published')->whereRaw("NOT ($overdue)", [$now, $now]))
+            ->when($status === 'overdue', fn (Builder $q) => $q->whereRaw($overdue, [$now, $now]))
+            ->when($status === null && ! isset($filters['mission']), fn (Builder $q) => $q->where(fn (Builder $inner) => $inner->where('missions.status', 'draft')
+                ->orWhere(fn (Builder $live) => $live->where('missions.status', 'published')->whereRaw("NOT ($overdue)", [$now, $now]))));
+        $direction = $filters['direction'] ?? 'desc';
+        if (isset($filters['sort'])) {
+            $query->orderBy('missions.'.$filters['sort'], $direction);
+        }
+        $missions = $query->orderByDesc('missions.id')->simplePaginate(15)->withQueryString()
             ->through(fn (object $mission) => $this->missionData($mission));
 
-        return response()->json($missions, 200, ['Cache-Control' => 'no-store']);
+        return response()->json($missions->toArray() + ['counts' => [
+            'draft' => (int) $summary->draft, 'published' => (int) $summary->published, 'overdue' => (int) $summary->overdue]],
+            200, ['Cache-Control' => 'no-store']);
+    }
+
+    private function missionBase(array $filters): Builder
+    {
+        return DB::table('missions')->join('programs', 'programs.id', '=', 'missions.program_id')
+            ->when(isset($filters['program_id']), fn (Builder $query) => $query->where('programs.public_id', $filters['program_id']))
+            ->where('missions.status', '<>', 'archived');
     }
 
     public function store(Request $request): JsonResponse
@@ -37,7 +79,7 @@ class OperationalMissionController extends Controller
         $program = Program::query()->where('public_id', $data['program_id'])->firstOrFail();
         $values = $this->values($request);
         abort_if($values['status'] === 'published' && $program->status !== 'active', 409);
-        abort_if($values['status'] === 'published' && $values['assignment_end_at']->isPast(), 422,
+        abort_if($values['status'] === 'published' && $values['assignment_end_at']?->isPast(), 422,
             'Assignment End Date has passed.');
         if ($values['parent_mission_id'] !== null) {
             abort_unless(DB::table('missions')->where('id', $values['parent_mission_id'])->where('program_id', $program->id)->exists(), 422);
@@ -69,7 +111,7 @@ class OperationalMissionController extends Controller
             abort_if($record->status === 'archived' && $values['status'] !== 'archived', 409);
             abort_if($record->status === 'published' && $values['status'] === 'draft', 409);
             abort_if($record->status !== 'published' && $values['status'] === 'published'
-                && $values['assignment_end_at']->isPast(), 422, 'Assignment End Date has passed.');
+                && $values['assignment_end_at']?->isPast(), 422, 'Assignment End Date has passed.');
             abort_if($record->status !== 'published' && $values['status'] === 'published'
                 && DB::table('programs')->where('id', $record->program_id)->where('status', 'active')->doesntExist(), 409);
             abort_if($record->status === 'published' && $record->mission_duration_days !== null
@@ -97,15 +139,13 @@ class OperationalMissionController extends Controller
         DB::transaction(function () use ($request, $mission): void {
             $record = DB::table('missions')->where('public_id', $mission)->lockForUpdate()->first();
             abort_if($record === null, 404);
-            abort_unless($record->status === 'draft', 409, 'Hanya draft yang dapat dihapus.');
-            // Submissions and mission point credits belong to assignments; preserve every assignment.
-            abort_if(DB::table('mission_assignments')->where('mission_id', $record->id)->exists()
-                || DB::table('missions')->where('parent_mission_id', $record->id)->exists(), 409,
-                'Misi yang memiliki penerima atau misi turunan tidak dapat dihapus.');
-
-            DB::table('missions')->where('id', $record->id)->delete();
-            AuditLog::record($request->user()->id, 'mission.deleted', 'mission', $record->id,
-                'Operational draft mission deletion.', ['status' => $record->status, 'title' => $record->title], []);
+            if ($record->status === 'archived') {
+                return;
+            }
+            // Soft delete: assignments, submissions, and point credits stay intact for history.
+            DB::table('missions')->where('id', $record->id)->update(['status' => 'archived', 'updated_at' => now()]);
+            AuditLog::record($request->user()->id, 'mission.archived', 'mission', $record->id,
+                'Operational mission deletion (archived).', ['status' => $record->status, 'title' => $record->title], ['status' => 'archived']);
         }, 3);
 
         return response()->noContent();
@@ -131,7 +171,7 @@ class OperationalMissionController extends Controller
             'type' => ['required', Rule::in(array_unique(['story', 'reels', 'tiktok', ...($existingMission ? [$existingMission->type] : [])]))],
             'brief' => ['required', 'string', 'max:65535'],
             'publish_at' => ['required', 'date_format:Y-m-d\TH:i:sP', 'after_or_equal:1970-01-01T00:00:01Z', 'before_or_equal:2038-01-19T03:14:07Z'],
-            'assignment_end_at' => ['required', 'date_format:Y-m-d\TH:i:sP', 'after:publish_at', 'before_or_equal:2038-01-19T03:14:07Z'],
+            'assignment_end_at' => ['nullable', 'date_format:Y-m-d\TH:i:sP', 'after:publish_at', 'before_or_equal:2038-01-19T03:14:07Z'],
             'mission_duration_days' => ['required', 'integer', 'between:1,365'],
             'point_value' => ['sometimes', 'integer', 'between:0,1000000'],
             'status' => ['required', Rule::in($existingMission ? ['draft', 'published', 'archived'] : ['draft', 'published'])],
@@ -159,11 +199,11 @@ class OperationalMissionController extends Controller
         }
 
         $data['publish_at'] = CarbonImmutable::parse($data['publish_at'])->utc();
-        $data['assignment_end_at'] = CarbonImmutable::parse($data['assignment_end_at'])->utc();
+        $data['assignment_end_at'] = isset($data['assignment_end_at']) ? CarbonImmutable::parse($data['assignment_end_at'])->utc() : null;
         abort_if($data['status'] === 'published' && $data['publish_at']->isFuture(), 422,
             'Publish Date must be reached before publishing.');
-        $data['deadline_at'] = $data['assignment_end_at']->addDays((int) $data['mission_duration_days']);
-        abort_if($data['deadline_at']->gt(CarbonImmutable::parse('2038-01-19T03:14:07Z')), 422);
+        $data['deadline_at'] = $data['assignment_end_at']?->addDays((int) $data['mission_duration_days']);
+        abort_if($data['deadline_at']?->gt(CarbonImmutable::parse('2038-01-19T03:14:07Z')), 422);
         $data['evidence_requirements_json'] = json_encode([
             ...($dynamicPoints ? ['point_policy' => 'current_rule']
                 : array_intersect_key($existingEvidence, ['fixed_approved_points' => true])),
@@ -217,16 +257,13 @@ class OperationalMissionController extends Controller
     private function missionData(object $mission): array
     {
         $mission->point_value = PointRules::missionPoints($mission);
-        $counts = DB::table('mission_assignments')->where('mission_id', $mission->id);
         return [
             'id' => $mission->public_id,
             'program_id' => $mission->program_public_id,
             'parent_mission_id' => $mission->parent_public_id,
-            'recipient_count' => (clone $counts)->count(),
-            'submitted_count' => (clone $counts)->whereExists(function (Builder $query): void {
-                $query->selectRaw('1')->from('mission_submissions as s')
-                    ->whereColumn('s.mission_assignment_id', 'mission_assignments.id');
-            })->count(),
+            'recipient_count' => (int) $mission->recipient_count,
+            'submitted_count' => (int) $mission->submitted_count,
+            'overdue' => (bool) $mission->is_overdue,
             'evidence' => json_decode($mission->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR),
         ] + array_intersect_key((array) $mission, array_flip(['title', 'type', 'brief', 'deadline_at',
             'publish_at', 'assignment_end_at', 'mission_duration_days',
@@ -242,6 +279,12 @@ class OperationalMissionController extends Controller
                 'missions.type', 'missions.brief', 'missions.deadline_at', 'missions.point_value',
                 'missions.publish_at', 'missions.assignment_end_at', 'missions.mission_duration_days',
                 'missions.status', 'missions.evidence_requirements_json', 'missions.created_at', 'missions.updated_at']);
+
+        $query->selectRaw('(CASE WHEN '.self::OVERDUE_SQL.' THEN 1 ELSE 0 END) as is_overdue', [now(), now()])
+            ->selectSub(DB::table('mission_assignments as ra')->whereColumn('ra.mission_id', 'missions.id')->selectRaw('COUNT(*)'), 'recipient_count')
+            ->selectSub(DB::table('mission_assignments as sa')->whereColumn('sa.mission_id', 'missions.id')
+                ->whereExists(fn (Builder $sub) => $sub->selectRaw('1')->from('mission_submissions as s')->whereColumn('s.mission_assignment_id', 'sa.id'))
+                ->selectRaw('COUNT(*)'), 'submitted_count');
 
         return PointRules::withMissionPoints($query, 'missions');
     }

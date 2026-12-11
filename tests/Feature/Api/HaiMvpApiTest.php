@@ -284,7 +284,7 @@ class HaiMvpApiTest extends TestCase
         $this->getJson($participation)->assertOk()->assertJsonPath('data.0.id', $member->public_id)
             ->assertJsonMissingPath('data.0.weight_kg')->assertJsonMissingPath('data.0.private_file_key');
         $export = $this->get($participation.'/export')->assertOk()->assertDownload('participation.csv')->streamedContent();
-        $this->assertStringContainsString('checkins,submitted_missions,approved_missions,point_balance', $export);
+        $this->assertStringContainsString('nama_kol,hari_program,total_checkin,persentase_checkin,checkin_terakhir,status,status_program', $export);
 
         $this->withConsents($member);
         $this->getJson("/api/member/programs/{$member->public_id}/wallet")->assertOk()->assertJsonPath('balance', 5);

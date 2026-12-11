@@ -30,11 +30,29 @@ class MissionSubmissionController extends Controller
         $member = $request->user()->accessibleMembership($membership);
         $pagination = $request->validate(['page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'between:1,50']]);
-        $assignments = $this->assignments()->where('a.program_member_id', $member->id)
-            ->orderBy('a.due_at')->orderBy('a.id')->simplePaginate($pagination['per_page'] ?? 20)->withQueryString()
+        $tab = $request->validate(['status' => ['sometimes', 'in:to_do,submitted,rejected,approved,overdue']])['status'] ?? null;
+        $now = now();
+        $base = fn () => $this->assignments()->where('a.program_member_id', $member->id)
+            ->where(fn (Builder $query) => $query->where('m.status', '<>', 'archived')->orWhereNotIn('a.status', ['to_do', 'revision']));
+        $overdue = fn (Builder $query) => $query->whereIn('a.status', ['to_do', 'revision'])->where('a.due_at', '<', $now);
+        $counts = DB::query()->fromSub((clone $base())->reorder()->select(['a.status', 'a.due_at']), 'x')
+            ->selectRaw("COUNT(*) as total,
+                COALESCE(SUM(CASE WHEN x.status IN ('to_do','revision') AND x.due_at < ? THEN 1 ELSE 0 END), 0) as overdue", [$now])
+            ->selectRaw("COALESCE(SUM(CASE WHEN x.status IN ('to_do','revision') AND x.due_at >= ? THEN 1 ELSE 0 END), 0) as to_do,
+                COALESCE(SUM(CASE WHEN x.status = 'submitted' THEN 1 ELSE 0 END), 0) as submitted,
+                COALESCE(SUM(CASE WHEN x.status = 'rejected' THEN 1 ELSE 0 END), 0) as rejected,
+                COALESCE(SUM(CASE WHEN x.status = 'approved' THEN 1 ELSE 0 END), 0) as approved", [$now])->first();
+        $query = $base()->when($tab === 'overdue', $overdue)
+            ->when($tab !== null && $tab !== 'overdue', fn (Builder $query) => $query
+                ->when($tab === 'to_do', fn (Builder $inner) => $inner->whereIn('a.status', ['to_do', 'revision'])->where('a.due_at', '>=', $now),
+                    fn (Builder $inner) => $inner->where('a.status', $tab)))
+            ->when($tab === null, fn (Builder $query) => $query->whereNot(fn (Builder $inner) => $overdue($inner)));
+        $assignments = $query->orderBy('a.due_at')->orderBy('a.id')->simplePaginate($pagination['per_page'] ?? 15)->withQueryString()
             ->through(fn (object $record) => $this->assignmentData($record));
+        $counts = ['all' => (int) $counts->total - (int) $counts->overdue, 'to_do' => (int) $counts->to_do, 'submitted' => (int) $counts->submitted,
+            'rejected' => (int) $counts->rejected, 'approved' => (int) $counts->approved, 'overdue' => (int) $counts->overdue];
 
-        return response()->json($assignments, 200, ['Cache-Control' => 'no-store']);
+        return response()->json($assignments->toArray() + ['counts' => $counts], 200, ['Cache-Control' => 'no-store']);
     }
 
     public function memberShow(Request $request, string $membership, string $assignment): JsonResponse
@@ -153,12 +171,10 @@ class MissionSubmissionController extends Controller
         abort_unless($member->status === 'active' && in_array($record->status, ['to_do', 'revision'], true),
             409, 'The assignment does not accept a submission.');
         $evidence = json_decode($record->evidence_requirements_json, true, flags: JSON_THROW_ON_ERROR);
-        $lateKey = $record->status === 'revision' ? 'late_revision_allowed' : 'late_submission_allowed';
-        abort_unless(is_bool($evidence[$lateKey] ?? null)
-            && in_array($evidence['mode'] ?? null, ['link', 'screenshot', 'both', 'either', 'none'], true),
+        abort_unless(in_array($evidence['mode'] ?? null, ['link', 'screenshot', 'both', 'either', 'none'], true),
             503, 'The mission evidence policy is unavailable.');
-        abort_if(CarbonImmutable::parse($record->due_at, 'UTC')->isPast() && ! $evidence[$lateKey],
-            409, 'The submission deadline has passed.');
+        abort_if($record->mission_status === 'archived', 409, 'The mission has been deleted.');
+        abort_if(CarbonImmutable::parse($record->due_at, 'UTC')->isPast(), 409, 'The submission deadline has passed.');
 
         return $evidence;
     }
@@ -278,7 +294,7 @@ class MissionSubmissionController extends Controller
         $query->select(['a.id', 'a.public_id', 'a.program_member_id', 'a.status', 'a.assigned_at', 'a.due_at',
                 'pm.public_id as member_public_id', 'm.public_id as mission_public_id', 'p.public_id as program_public_id',
                 'u.name as member_name', 'p.timezone', 'm.title', 'm.brief', 'm.type', 'm.point_value', 'm.evidence_requirements_json',
-                'm.point_event', 'm.parent_mission_id', 'a.point_snapshot_json']);
+                'm.point_event', 'm.parent_mission_id', 'a.point_snapshot_json', 'm.status as mission_status']);
 
         return PointRules::withMissionPoints($query, 'm');
     }

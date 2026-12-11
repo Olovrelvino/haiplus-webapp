@@ -16,7 +16,7 @@ final class AccountActivation
             $user = User::query()->whereKey($member->user_id)->lockForUpdate()->firstOrFail();
             abort_unless($member->status === 'approved' && $member->joined_at === null
                 && $user->role === User::MEMBER && $user->status === 'inactive'
-                && $user->onboarded_at === null && $user->phone_e164 !== null, 409);
+                && $user->onboarded_at === null && $user->deactivated_at === null && $user->phone_e164 !== null, 409);
             self::revoke($user->id);
             $token = bin2hex(random_bytes(32));
             $id = DB::table('account_invitations')->insertGetId([
@@ -49,7 +49,7 @@ final class AccountActivation
     public static function eligible(object $invitation, User $user, ProgramMember $member): bool
     {
         return self::valid($invitation) && $user->role === User::MEMBER && $user->status === 'inactive'
-            && $user->onboarded_at === null && $user->phone_e164 !== null
+            && $user->onboarded_at === null && $user->deactivated_at === null && $user->phone_e164 !== null
             && $user->phone_e164 === $invitation->phone_e164
             && (int) $user->auth_version === (int) $invitation->auth_version
             && (int) $invitation->user_id === $user->id && (int) $invitation->program_member_id === $member->id

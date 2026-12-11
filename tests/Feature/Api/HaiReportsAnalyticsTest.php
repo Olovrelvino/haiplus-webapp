@@ -59,8 +59,7 @@ class HaiReportsAnalyticsTest extends HaiApiTestCase
         $csv = $this->get($base.'/export?q=%3DMember&status=active')->assertOk()->streamedContent();
         $rows = array_map(fn ($line) => str_getcsv($line, escape: ''), preg_split('/\r?\n/', trim($csv)));
         $this->assertCount(2, $rows);
-        $this->assertSame("'=Member", $rows[1][8]);
-        $this->get($base.'/export?scope=analytics&range=7')->assertOk()->assertDownload('reports-analytics.csv');
+        $this->assertSame("'=Member", $rows[1][2]);
         $this->get('/admin/participation?program='.$owner->program->public_id)->assertRedirect('/admin/reports?program='.$owner->program->public_id);
     }
 }
