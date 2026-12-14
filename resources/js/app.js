@@ -5,6 +5,7 @@ import { navigate, replaceRoute } from './routing/history.js';
 import { el, button, dataState } from './components/ui.js';
 import { roleLayout, recoveryLayout } from './layouts/shells.js';
 import { loginPage } from './pages/login.js';
+import { forgotPasswordPage, resetPasswordPage } from './pages/password-reset.js';
 import { activationPage, takeInvitation } from './pages/activation.js';
 import { registrationPage } from './pages/registration.js';
 import { programPage } from './pages/program.js';
@@ -119,15 +120,22 @@ function render({ background = false } = {}) {
             title = 'Daftar KOL';
             view = registrationPage(api, pageController.signal, () => auth.restore());
             break;
+        case 'forgot-password':
+            title = 'Lupa Kata Sandi';
+            view = forgotPasswordPage(api);
+            break;
+        case 'reset-password':
+            title = 'Atur Ulang Kata Sandi';
+            view = resetPasswordPage(api);
+            break;
         case 'foundation':
             title = page.route.title;
             view = roleLayout({ user: state.user, route: page.route,
-                content: page.route.view === 'rewards' ? adminRewards()
-                    : page.route.path === '/admin/profile' ? adminProfile({ api, signal: pageController.signal, onAccountChange: (data) => {
+                content: page.route.path === '/admin/profile' ? adminProfile({ api, signal: pageController.signal, onAccountChange: (data) => {
                         state.user.name = data.name;
                         root.querySelector('.admin-account .identity strong').textContent = data.name;
                     } })
-                    : programPage({ api, notifications, role: state.user.role, params: page.params, path: page.route.path, signal: pageController.signal, render: pageRenderers[page.route.path] }),
+                    : programPage({ api, notifications, role: state.user.role, params: page.params, path: page.route.path, signal: pageController.signal, render: page.route.view === 'rewards' ? adminRewards : pageRenderers[page.route.path] }),
                 params: page.params,
                 notifications, signal: pageController.signal,
                 onLogout: endSession,

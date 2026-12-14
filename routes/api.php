@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\MessageDeliveryController;
 use App\Http\Controllers\Api\MissionSubmissionController;
 use App\Http\Controllers\Api\OperationalMissionController;
 use App\Http\Controllers\Api\ParticipationController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PointRuleController;
 use App\Http\Controllers\Api\PointWalletController;
 use App\Http\Controllers\Api\PrivacyController;
@@ -34,6 +35,8 @@ $publicIds = array_fill_keys(['membership', 'programMember', 'program', 'photo',
 Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(function (): void {
     Route::get('/csrf-cookie', [SessionController::class, 'csrfCookie'])->middleware('throttle:hai-csrf');
     Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:hai-login');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:hai-login');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:hai-login');
     Route::middleware(['throttle:hai-api', 'throttle:hai-registration'])->group(function (): void {
         Route::get('/registration/context', [RegistrationController::class, 'context']);
         Route::post('/registration', [RegistrationController::class, 'store']);
@@ -81,6 +84,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
                     Route::get('/wallet', [PointWalletController::class, 'memberShow']);
                     Route::get('/leaderboard', [LeaderboardController::class, 'memberShow']);
                     Route::get('/rewards', [RewardController::class, 'memberIndex'])->middleware(RequirePhaseTwo::class . ':rewards');
+                    Route::get('/rewards/{reward}', [RewardController::class, 'memberShow'])->middleware(RequirePhaseTwo::class . ':rewards');
                     Route::middleware(RequirePhaseTwo::class . ':redemptions')->group(function (): void {
                         Route::get('/reward-claims', [RewardClaimController::class, 'memberIndex']);
                         Route::get('/reward-claims/{claim}', [RewardClaimController::class, 'memberShow']);
@@ -140,6 +144,7 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::delete('/program-members/{programMember}/invitations', [ActivationController::class, 'revoke'])->middleware('throttle:hai-invitations');
             Route::post('/program-members/{programMember}/agreements', [AgreementController::class, 'store'])->middleware('throttle:hai-uploads');
             Route::post('/program-members/{programMember}/point-transactions/{transaction}/reversal', [PointWalletController::class, 'reverse']);
+            Route::post('/program-members/{programMember}/password-reset', [ProgramMemberController::class, 'resetPassword'])->middleware('throttle:hai-login');
             Route::post('/mission-assignments/{assignment}/cancellation', [OperationalMissionController::class, 'cancel']);
             Route::middleware(RequirePhaseTwo::class . ':referrals')->group(function (): void {
                 Route::get('/referrals', [ReferralController::class, 'index']);

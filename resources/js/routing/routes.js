@@ -26,7 +26,10 @@ export const adminRoutes = [
     { path: '/admin/reports', title: 'Reports', icon: 'chart-no-axes-combined', role: 'operational_admin' },
 ];
 
-const routes = [{ path: '/login', title: 'Masuk' }, { path: '/register', title: 'Daftar Akun', kind: 'register' }, ...memberRoutes, ...memberProfileRoutes, memberNotificationRoute, memberLeaderboardRoute, ...adminRoutes,
+const routes = [{ path: '/login', title: 'Masuk' }, { path: '/register', title: 'Daftar Akun', kind: 'register' },
+    { path: '/forgot-password', title: 'Lupa Kata Sandi', kind: 'forgot-password' },
+    { path: '/reset-password', title: 'Atur Ulang Kata Sandi', kind: 'reset-password' },
+    ...memberRoutes, ...memberProfileRoutes, memberNotificationRoute, memberLeaderboardRoute, ...adminRoutes,
     { path: '/admin/points', view: 'rules', title: 'Aturan Poin', role: 'operational_admin' },
     { path: '/admin/profile', title: 'Settings', icon: 'profile', role: 'operational_admin' }];
 export const homeFor = (role) => role === 'member' ? '/member/home' : role === 'operational_admin' ? '/admin/dashboard' : '/login';

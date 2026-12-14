@@ -8,6 +8,7 @@ use App\Models\ProgramMember;
 use App\Models\User;
 use App\Support\AuditLog;
 use App\Support\AutomaticMissionAssignment;
+use App\Support\PasswordPolicy;
 use App\Support\PublicId;
 use App\Support\SelfRegistration;
 use Carbon\CarbonImmutable;
@@ -314,5 +315,26 @@ class ProgramMemberController extends Controller
         }, 3);
 
         return response()->noContent();
+    }
+
+    // A new password the admin sets by hand; never shown back, never logged in plaintext (reason only).
+    public function resetPassword(Request $request, string $programMember): JsonResponse
+    {
+        $data = $request->validate([
+            'password' => PasswordPolicy::rules(),
+            'password_confirmation' => ['bail', 'required', 'string', 'same:password'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ], PasswordPolicy::messages());
+
+        DB::transaction(function () use ($request, $programMember, $data): void {
+            $member = ProgramMember::query()->forKol()->where('public_id', $programMember)->firstOrFail();
+            $user = User::query()->where('role', User::MEMBER)->lockForUpdate()->findOrFail($member->user_id);
+            $user->forceFill(['password' => $data['password'], 'remember_token' => null,
+                'auth_version' => $user->auth_version + 1])->save();
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+            AuditLog::record($request->user()->id, 'kol_account.password_reset', 'user', $user->id, $data['reason'], [], []);
+        }, 3);
+
+        return response()->json(['data' => ['message' => 'Password baru berhasil diterapkan.']]);
     }
 }

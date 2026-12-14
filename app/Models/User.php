@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Notifications\ResetPasswordNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -61,6 +62,12 @@ class User extends Authenticatable
         return $matches->count() === 1 && self::normalizeEmail($match->email) === self::normalizeEmail($email)
             ? $match->id
             : null;
+    }
+
+    // The default notification links to a named Blade route; this app is an API-only SPA.
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordNotification($token));
     }
 
     public function canAccessHai(): bool

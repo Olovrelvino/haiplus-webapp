@@ -77,6 +77,7 @@ export function loginPage(auth) {
         el('div', { class: 'auth-content' },
             query.get('registered') === '1' ? el('p', { class: 'success-feedback', role: 'status' }, 'Pendaftaran berhasil. Masuk menggunakan email dan kata sandi yang baru Anda buat.') : null,
             query.get('activated') === '1' ? el('p', { class: 'success-feedback', role: 'status' }, 'Akun telah diaktifkan. Masuk menggunakan email dan password baru Anda.') : null,
+            query.get('reset') === '1' ? el('p', { class: 'success-feedback', role: 'status' }, 'Kata sandi berhasil diperbarui. Masuk menggunakan kata sandi baru Anda.') : null,
             auth.getState().error ? el('p', { class: 'form-feedback', role: 'status' }, auth.getState().error.message) : null, form),
         el('aside', { class: 'auth-privacy' }, icon('shield'), el('p', {}, 'Foto progres dan berat badan bersifat privat. Hanya kamu yang bisa melihatnya.')),
     ));
