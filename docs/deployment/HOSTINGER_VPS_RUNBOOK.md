@@ -24,41 +24,38 @@ scheduler, the queue). This runbook is the command sequence; that doc is the "wh
 Nothing in this document has been run against a real server — it is a guide for you to execute
 by hand, in order, verifying each step before moving to the next.
 
----
+### Your VPS is not bare — read this first
 
-## 1. Akses Hostinger hPanel dan koneksi SSH
+Confirmed: Ubuntu, SSH key + password already set up, you are currently connected as
+`root@srv1767246`, and **this VPS already hosts other websites**. That changes the plan below
+in four places, compared to a fresh server:
 
-In hPanel: **VPS → your VPS → Overview** to find `<VPS_IP>` and confirm the OS template. Under
-**SSH Access**, either note the root password hPanel generated, or (recommended) add your own
-public key so you never type a password over the wire.
+1. **No blanket `apt upgrade`.** On a box with other live sites, an unattended system-wide
+   upgrade can bump a shared library or the default PHP those sites rely on. Section 3 only
+   installs the new packages this app needs; take a VPS snapshot in hPanel first if you also
+   want to run a full upgrade, and do that as its own, separate, deliberate step.
+2. **Don't reinstall or re-secure what's already there.** Section 2 now checks for an
+   existing Nginx/PHP/MySQL stack before anything else. If MySQL is already running, step 3
+   skips installing it and — importantly — skips `mysql_secure_installation`, which would
+   touch the shared root account every other site's database may depend on.
+3. **PHP 8.3 installs alongside whatever version(s) are already there**, never replacing the
+   system default. Every command for this app from here on calls the versioned binary
+   `php8.3` explicitly (never a bare `php`), so another site's cron job or script that calls
+   plain `php` keeps getting its own version.
+4. **The firewall step only adds rules, never resets.** Before touching `ufw` at all, section
+   2 lists every port already listened on, so nothing another site depends on gets cut off.
 
-**[PowerShell — lokal]** generate a dedicated key for this server (skip if you already have one
-you intend to reuse):
+### Section 1 — already done
 
-```powershell
-ssh-keygen -t ed25519 -C "haiplus-vps" -f "$HOME\.ssh\haiplus_vps"
-Get-Content "$HOME\.ssh\haiplus_vps.pub"
-```
-
-Paste the printed public key into hPanel → **SSH Access → Manage SSH Keys** (or, if that
-option isn't available on your plan, continue with the root password and move key-based auth
-into step 3 instead).
-
-**[PowerShell — lokal]** first connection:
-
-```powershell
-ssh -i "$HOME\.ssh\haiplus_vps" root@<VPS_IP>
-```
-
-Accept the host-key fingerprint prompt (first connection only) and confirm you land in a root
-shell on the VPS. From here on, blocks marked **[SSH — VPS]** run inside this session.
+You already have SSH access as `root@srv1767246` with a key and a password in place, so the
+original "generate a key, connect for the first time" step below is not needed. Pick up at
+section 2 in your current root session.
 
 ---
 
 ## 2. Pemeriksaan OS dan konfigurasi VPS existing
 
-**[SSH — VPS]** — confirm the OS and package manager before assuming `apt` below; adapt to
-`dnf`/`yum` if this prints an RHEL-family OS (AlmaLinux/CentOS) instead of Ubuntu/Debian:
+**[SSH — VPS, as root]** confirm the OS (expected: Ubuntu, per your setup) and current load:
 
 ```bash
 cat /etc/os-release
@@ -68,27 +65,47 @@ free -h
 df -h
 ```
 
-Check whether PHP, Nginx, or MySQL are already installed (a fresh Hostinger VPS template is
-usually bare, but confirm rather than assume — a pre-installed stack changes step 3/4):
+Inventory what is **already** installed and running — do this before any install command in
+section 3, since the result changes what you skip there:
 
 ```bash
-php -v 2>/dev/null; nginx -v 2>&1; mysql --version 2>/dev/null
+php -v 2>/dev/null; update-alternatives --list php 2>/dev/null
+nginx -v 2>&1; apache2 -v 2>&1
+mysql --version 2>/dev/null; mariadb --version 2>/dev/null
+node -v 2>/dev/null; npm -v 2>/dev/null
 systemctl list-units --type=service --state=running | grep -Ei "nginx|apache|mysql|mariadb|php"
 ```
 
-The rest of this runbook assumes **Ubuntu 22.04/24.04 LTS** (the common Hostinger VPS default)
-and a bare server. Substitute `dnf` for `apt` and the matching repo/package names if step 2
-shows something else.
+List the other sites already configured, so you never edit one of their files by mistake:
+
+```bash
+ls -1 /etc/nginx/sites-enabled/ 2>/dev/null
+ls -1 /etc/apache2/sites-enabled/ 2>/dev/null
+sudo mysql -e "SHOW DATABASES;" 2>/dev/null || mysql -e "SHOW DATABASES;"
+crontab -l 2>/dev/null; ls /etc/cron.d/ 2>/dev/null
+```
+
+Check the firewall and every port already in use, **before** section 3 touches `ufw`:
+
+```bash
+sudo ufw status verbose
+sudo ss -tulpn
+```
+
+If `ufw status` already says `active`, section 3's firewall block only adds new rules to it —
+it does not reset or re-enable it. If any port above 80/443/22 is listed as `LISTEN` (another
+site's app port, FTP, mail, a panel port, etc.), note it now so the firewall step in section 3
+allows it explicitly instead of accidentally leaving it closed.
 
 ---
 
 ## 3. Keamanan server, firewall, dan instalasi dependencies
 
-**[SSH — VPS]** update the system and create a non-root deploy user first (stop using the
-root shell for day-to-day work from here on):
+**[SSH — VPS, as root]** create a non-root deploy user for this app (stop using the root shell
+for this app's day-to-day work from here on — other sites' own operators/crons are untouched):
 
 ```bash
-apt update && apt upgrade -y
+apt update   # refreshes package lists only; see "no blanket apt upgrade" note above
 adduser <DEPLOY_USER>
 usermod -aG sudo <DEPLOY_USER>
 mkdir -p /home/<DEPLOY_USER>/.ssh
@@ -98,33 +115,40 @@ chmod 700 /home/<DEPLOY_USER>/.ssh && chmod 600 /home/<DEPLOY_USER>/.ssh/authori
 ```
 
 **[PowerShell — lokal]** open a second connection as the new user to confirm it works *before*
-locking root out:
+doing anything that could affect root access:
 
 ```powershell
-ssh -i "$HOME\.ssh\haiplus_vps" <DEPLOY_USER>@<VPS_IP>
+ssh <DEPLOY_USER>@<VPS_IP>
 ```
 
-**[SSH — VPS, back in the root session]** only once the `<DEPLOY_USER>` login above is
-confirmed working — harden SSH and enable the firewall:
+**[SSH — VPS, root session]** firewall — additive only, matching what section 2 found. If
+`ufw` was already `active`, drop the `ufw --force enable` line (it's already enabled); always
+re-allow every pre-existing port you noted in section 2 alongside the new ones:
+
+```bash
+apt install -y ufw fail2ban
+ufw allow OpenSSH
+ufw allow 80/tcp
+ufw allow 443/tcp
+# ufw allow <OTHER_SITE_PORT>/tcp   # repeat for every port section 2 found already listening
+ufw enable   # skip this line entirely if `ufw status` in section 2 already said "active"
+systemctl enable --now fail2ban
+```
+
+Leave root SSH login and password auth as they are for now — hardening `sshd_config`
+(`PermitRootLogin no`, `PasswordAuthentication no`) is good practice, but on a VPS already
+running other sites it's worth doing as its own deliberate step once you've confirmed nothing
+else (another operator, a script, a panel integration) depends on the current root access.
+If you do it, confirm the `<DEPLOY_USER>` login above works first, then:
 
 ```bash
 sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
 sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
 systemctl restart ssh
-
-apt install -y ufw fail2ban
-ufw allow OpenSSH
-ufw allow 80/tcp
-ufw allow 443/tcp
-ufw --force enable
-systemctl enable --now fail2ban
 ```
 
-From this point, always connect as `<DEPLOY_USER>` and `sudo` when root is needed — the
-`root@<VPS_IP>` session above should no longer work for a new connection.
-
-**[SSH — VPS, as `<DEPLOY_USER>`]** install the stack (PHP 8.3 with the extensions this repo
-actually needs, MySQL, Nginx, Composer, Node 20, Git):
+**[SSH — VPS, as `<DEPLOY_USER>`]** install only what section 2 showed is missing. PHP 8.3
+installs *alongside* any existing PHP version — it never changes the system default:
 
 ```bash
 sudo apt install -y software-properties-common
@@ -134,24 +158,45 @@ sudo apt install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring php8.3-xm
     php8.3-curl php8.3-bcmath php8.3-intl php8.3-gd php8.3-zip php8.3-common
 
 # Confirm GD has WebP support (RewardImage.php aborts without it) — see PRODUCTION_DEPLOYMENT.md §1
-php -r "var_dump(function_exists('imagewebp'));"
+php8.3 -r "var_dump(function_exists('imagewebp'));"
 
-sudo apt install -y mysql-server nginx git unzip
-
-curl -sS https://getcomposer.org/installer | php
-sudo mv composer.phar /usr/local/bin/composer
-
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs
-node -v && npm -v
+# Confirm installing 8.3 did NOT change another site's default `php` — compare to section 2's output
+php -v
+update-alternatives --list php 2>/dev/null
+# If the default changed and another site relies on the old one:
+#   sudo update-alternatives --set php /usr/bin/phpX.Y   (the version section 2 showed as default)
 ```
 
 ```bash
+sudo apt install -y nginx git unzip   # skip nginx if section 2 already showed it running
+
+curl -sS https://getcomposer.org/installer | php8.3
+sudo mv composer.phar /usr/local/bin/composer
+```
+
+Node — scoped to this one deploy user via `nvm`, so it can't change what another site's Node
+process expects:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source ~/.bashrc
+nvm install 20
+node -v && npm -v
+```
+
+MySQL — only if section 2 showed none already running. **If MySQL/MariaDB is already
+installed, skip this entire block, including `mysql_secure_installation`** — re-running it
+against a database server other sites already use can change the shared root account's
+password or auth settings and break their access:
+
+```bash
+sudo apt install -y mysql-server
 sudo mysql_secure_installation
 ```
 
 Answer that prompt's questions interactively (set a strong root MySQL password, remove
-anonymous users, disallow remote root login, remove the test database).
+anonymous users, disallow remote root login, remove the test database) — **only when this is
+a brand-new MySQL install**, per the note above.
 
 ---
 
@@ -263,13 +308,13 @@ chmod 600 .env
 
 ```bash
 cd <APP_DIR>
-composer install --no-dev --optimize-autoloader
+php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader
 npm ci
 npm run build
 ```
 
 ```bash
-php artisan key:generate
+php8.3 artisan key:generate
 ```
 
 No backup is needed for this very first migration (the database was just created empty in
@@ -281,7 +326,7 @@ mysqldump --single-transaction -u <DB_USER> -p <DB_NAME> | gzip > ~/backups/haip
 ```
 
 ```bash
-php artisan migrate --force
+php8.3 artisan migrate --force
 ```
 
 Confirm no destructive statement ran — both migrations shipped in this release only add
@@ -289,7 +334,7 @@ nullable columns (`rewards.image_path/image_url/info/how_to_use/terms`,
 `users.force_password_change`); see `PRODUCTION_DEPLOYMENT.md` §5 for the full statement.
 
 ```bash
-php artisan db:seed --class=Database\\Seeders\\DatabaseSeeder --force
+php8.3 artisan db:seed --class=Database\\Seeders\\DatabaseSeeder --force
 ```
 
 Only if the real production program/admin data needs seeding through your own idempotent
@@ -307,7 +352,7 @@ sudo chown -R <DEPLOY_USER>:www-data <APP_DIR>
 sudo find <APP_DIR>/storage <APP_DIR>/bootstrap/cache -type d -exec chmod 2775 {} \;
 sudo find <APP_DIR>/storage <APP_DIR>/bootstrap/cache -type f -exec chmod 664 {} \;
 cd <APP_DIR>
-php artisan storage:link
+php8.3 artisan storage:link
 ```
 
 Scheduler — **required**, `hai:phase2-tick` (every 15 min) and `hai:maintenance` (every
@@ -320,7 +365,7 @@ crontab -e
 Add this single line:
 
 ```cron
-* * * * * cd <APP_DIR> && php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd <APP_DIR> && php8.3 artisan schedule:run >> /dev/null 2>&1
 ```
 
 Queue — this runbook set `QUEUE_CONNECTION=sync` in step 5 (simplest: the one queued
@@ -332,7 +377,7 @@ sudo apt install -y supervisor
 sudo tee /etc/supervisor/conf.d/haiplus-worker.conf > /dev/null <<EOF
 [program:haiplus-worker]
 process_name=%(program_name)s_%(process_num)02d
-command=php <APP_DIR>/artisan queue:work --sleep=3 --tries=3
+command=php8.3 <APP_DIR>/artisan queue:work --sleep=3 --tries=3
 autostart=true
 autorestart=true
 user=<DEPLOY_USER>
@@ -351,7 +396,15 @@ sudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl sta
 `<DOMAIN>` (or the chosen subdomain) → `<VPS_IP>`. Propagation can take a few minutes to a
 few hours; confirm with `nslookup <DOMAIN>` from PowerShell before continuing.
 
-**[SSH — VPS]** Nginx vhost, document root `public/` (required — never the repo root):
+Before adding anything, confirm `<DOMAIN>` isn't already claimed by one of the other sites you
+listed in section 2 (`grep -rl "<DOMAIN>" /etc/nginx/sites-enabled/`) — this adds a new vhost
+file, it never edits an existing one.
+
+**[SSH — VPS]** Nginx vhost, document root `public/` (required — never the repo root). This
+uses the shared `php8.3-fpm` pool (`www-data`), consistent with a typical multi-site Ubuntu
+box; if another site already runs its own isolated FPM pool as its own Linux user, you can
+mirror that here with a dedicated pool file under `/etc/php/8.3/fpm/pool.d/` instead of the
+default `www` pool — optional, not required for this to work correctly:
 
 ```bash
 sudo tee /etc/nginx/sites-available/haiplus > /dev/null <<'EOF'
@@ -401,7 +454,7 @@ sudo systemctl status certbot.timer   # confirm auto-renewal is scheduled
 
 ```bash
 cd <APP_DIR>
-php artisan config:cache && php artisan route:cache && php artisan view:cache
+php8.3 artisan config:cache && php8.3 artisan route:cache && php8.3 artisan view:cache
 sudo systemctl reload php8.3-fpm
 ```
 
@@ -444,10 +497,10 @@ git fetch origin
 git log --oneline HEAD..origin/main   # review exactly what's about to land before applying it
 git checkout main
 git reset --hard origin/main
-composer install --no-dev --optimize-autoloader
+php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader
 npm ci && npm run build
-php artisan migrate --force
-php artisan config:cache && php artisan route:cache && php artisan view:cache
+php8.3 artisan migrate --force
+php8.3 artisan config:cache && php8.3 artisan route:cache && php8.3 artisan view:cache
 sudo systemctl reload php8.3-fpm
 ```
 
@@ -457,12 +510,12 @@ Then repeat the smoke test in section 9.
 
 ```bash
 cd <APP_DIR>
-php artisan config:clear
+php8.3 artisan config:clear
 git fetch --tags origin
 git checkout v1.0.0   # or whichever tag was live immediately before this deploy
-composer install --no-dev --optimize-autoloader
+php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader
 npm ci && npm run build
-php artisan config:cache && php artisan route:cache && php artisan view:cache
+php8.3 artisan config:cache && php8.3 artisan route:cache && php8.3 artisan view:cache
 sudo systemctl reload php8.3-fpm
 ```
 
