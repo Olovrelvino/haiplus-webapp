@@ -17,12 +17,6 @@ return [
         'paragraphs' => [
             'Data berat badan awal, tinggi badan, riwayat berat badan, aktivitas pribadi, serta foto progres hanya dapat diakses oleh pemilik akun. Data tersebut tidak ditampilkan kepada Admin Operasional, peserta lain, maupun leaderboard.',
             'Berat badan dan foto progres tidak memengaruhi perolehan poin maupun peringkat leaderboard.',
-            'Peserta memiliki hak untuk:',
-        ],
-        'rights' => [
-            'Mengekspor data pribadi.',
-            'Mencabut persetujuan pemrosesan data pribadi.',
-            'Mengajukan penghapusan data tracker sesuai kebijakan retensi yang berlaku.',
         ],
     ],
     'leaderboard' => [
