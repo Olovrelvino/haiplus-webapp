@@ -31,6 +31,30 @@ class HaiVoucherTest extends HaiPhaseTwoTestCase
         $this->assertDatabaseMissing('point_transactions', ['event_type' => 'reward_refund']);
     }
 
+    public function test_back_office_lists_show_names_and_filter_by_search_and_status(): void
+    {
+        [$member, $claim, $voucher] = $this->issued();
+        $program = $member->program->public_id;
+        $this->actingAs($this->admin());
+        $this->getJson('/api/admin/vouchers?program='.$program.'&status=available&q=Synthetic')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.reward_name', 'Synthetic reward')
+            ->assertJsonPath('data.0.member_name', $member->user->name);
+        $this->getJson('/api/admin/vouchers?status=used')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/vouchers?q=nothing-matches')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/reward-claims?status=issued&q='.$member->user->name)->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.reward_name', 'Synthetic reward')
+            ->assertJsonPath('data.0.member_name', $member->user->name);
+        $this->getJson('/api/admin/reward-claims?status=rejected')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/rewards?program='.$program.'&status=active&q=synthetic')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/admin/rewards?status=inactive')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/admin/vouchers?status=bogus')->assertUnprocessable();
+        $this->actingAs($member->user)->getJson('/api/member/programs/'.$member->public_id.'/reward-claims')
+            ->assertOk()->assertJsonPath('data.0.reward_name', 'Synthetic reward');
+        $this->travel(8)->days();
+        $this->actingAs($this->admin())->getJson('/api/admin/vouchers?status=expired')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/admin/vouchers?status=available')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_expiry_ownership_and_reversal_prevent_use(): void
     {
         [$member, $claim, $voucher] = $this->issued();

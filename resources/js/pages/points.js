@@ -127,10 +127,12 @@ export function leaderboardPanel({ api, path, signal, key, params = new URLSearc
 
 export function memberPoints(context) {
     if (context.params.get('view') === 'ledger') return requireConsent(context, 'program_terms', () => [hashLink('Kembali ke Rewards','/member/rewards',{membership:context.selected.id}), walletPanel({...context,path:context.base,timezone:context.selected.program.timezone})]);
+    // The reward detail page is its own focused screen: no wallet/leaderboard panels stacked above it.
+    if (context.params.has('reward')) return requireConsent(context, 'program_terms', () => memberRewardSections(context));
     return requireConsent(context, 'program_terms', () => [
         walletPanel({ ...context, path: context.base, timezone:context.selected.program.timezone }),
         leaderboardPanel({ ...context, path: context.base, routePath: '/member/rewards', key: 'membership' }),
-        memberRewardSections(),
+        memberRewardSections(context),
     ]);
 }
 

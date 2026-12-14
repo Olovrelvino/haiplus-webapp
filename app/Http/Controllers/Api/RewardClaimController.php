@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\DB;
 
 class RewardClaimController extends Controller
 {
-    private const FIELDS = ['c.public_id as id', 'r.public_id as reward_id', 'pm.public_id as program_member_id',
-        'c.points_spent', 'c.status', 'c.claimed_at', 'c.expires_at', 'c.verified_at', 'c.fulfilled_at'];
+    private const FIELDS = ['c.public_id as id', 'r.public_id as reward_id', 'r.name as reward_name', 'r.reward_type',
+        'pm.public_id as program_member_id', 'c.points_spent', 'c.status', 'c.claimed_at', 'c.expires_at', 'c.verified_at', 'c.fulfilled_at'];
 
     public function store(Request $request, string $membership): JsonResponse
     {
@@ -31,7 +31,7 @@ class RewardClaimController extends Controller
         $member = $request->user()->accessibleMembership($membership);
 
         return response()->json($this->query()->where('c.program_member_id', $member->id)
-            ->orderByDesc('c.id')->simplePaginate(25, self::FIELDS));
+            ->orderByDesc('c.id')->simplePaginate(15, self::FIELDS));
     }
 
     public function memberShow(Request $request, string $membership, string $claim): JsonResponse
@@ -42,9 +42,19 @@ class RewardClaimController extends Controller
             ->where('c.public_id', $claim)->firstOrFail(self::FIELDS)]);
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        return response()->json($this->query()->orderByDesc('c.id')->simplePaginate(25, [...self::FIELDS, 'c.fulfillment_reference']));
+        $filters = $request->validate(['program' => ['nullable', PublicId::RULE], 'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:pending_verification,issued,fulfilled,rejected,cancelled,expired,reversed']]);
+        $search = trim((string) ($filters['q'] ?? ''));
+        $like = '%'.addcslashes($search, '%_\\').'%';
+        $query = $this->query()
+            ->when($filters['program'] ?? null, fn ($query, $program) => $query->whereExists(fn ($sub) => $sub->selectRaw('1')
+                ->from('programs as p')->whereColumn('p.id', 'pm.program_id')->where('p.public_id', $program)))
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match->where('u.name', 'like', $like)->orWhere('r.name', 'like', $like)))
+            ->when($filters['status'] ?? null, fn ($query, $state) => $query->where('c.status', $state));
+
+        return response()->json($query->orderByDesc('c.id')->simplePaginate(15, [...self::FIELDS, 'u.name as member_name', 'c.fulfillment_reference']));
     }
 
     public function show(string $claim): JsonResponse
@@ -76,7 +86,7 @@ class RewardClaimController extends Controller
     private function response(string $claim, int $status = 200, bool $operational = false): JsonResponse
     {
         return response()->json(['data' => $this->query()->where('c.public_id', $claim)->firstOrFail(
-            $operational ? [...self::FIELDS, 'c.fulfillment_reference'] : self::FIELDS)], $status);
+            $operational ? [...self::FIELDS, 'u.name as member_name', 'c.fulfillment_reference'] : self::FIELDS)], $status);
     }
 
     private function query(): Builder

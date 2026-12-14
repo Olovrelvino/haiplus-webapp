@@ -49,8 +49,12 @@ export function mutationForm({ api, path, method = 'POST', fields = [], label = 
             if (signature !== lastPayload) { lastPayload = signature; key = crypto.randomUUID(); }
             payload.idempotency_key = key;
         }
+        // PHP never populates $_FILES for a real PUT/PATCH/DELETE, so a file upload rides on a spoofed
+        // POST (Laravel reads `_method` and routes it as the real verb).
+        const wireMethod = multipart && method !== 'POST' ? 'POST' : method;
         if (multipart) {
             const data = new FormData();
+            if (wireMethod !== method) data.append('_method', method);
             Object.entries(payload).forEach(([name, value]) => {
                 if (Array.isArray(value)) value.forEach(file => data.append(`${name}[]`, file));
                 else if (value !== undefined && value !== null && value !== '') data.append(name, value);
@@ -63,7 +67,7 @@ export function mutationForm({ api, path, method = 'POST', fields = [], label = 
         fields.forEach(({ input }) => { input.disabled = true; });
         submit.disabled = true;
         try {
-            const result = await api.request(path, { method, body: payload, signal, ...(onUploadProgress ? { onUploadProgress } : {}) });
+            const result = await api.request(path, { method: wireMethod, body: payload, signal, ...(onUploadProgress ? { onUploadProgress } : {}) });
             delete form.dataset.dirty;
             fields.filter(({ input }) => input.type === 'password').forEach(({ input }) => { input.value = ''; });
             feedback.append(el('p', { class: 'success-feedback', role: 'status' }, successMessage));

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Support\AuditLog;
 use App\Support\PublicId;
+use App\Support\RewardImage;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -18,11 +19,27 @@ class RewardController extends Controller
 {
     public const FIELDS = ['rewards.public_id as id', 'programs.public_id as program_id', 'rewards.name',
         'reward_type', 'point_cost', 'stock', 'stock_reserved', 'starts_at', 'expires_at', 'is_active',
-        'per_member_quota', 'minimum_program_day', 'fulfillment', 'voucher_valid_days', 'terms'];
+        'per_member_quota', 'minimum_program_day', 'fulfillment', 'voucher_valid_days', 'terms', 'info',
+        'how_to_use', 'image_path'];
 
     public function memberIndex(Request $request, string $membership): JsonResponse
     {
         $member = $request->user()->accessibleMembership($membership);
+
+        return response()->json($this->memberEligibleQuery($member)->orderBy('rewards.id')
+            ->simplePaginate(15, self::FIELDS)->through($this->serialize(...)));
+    }
+
+    public function memberShow(Request $request, string $membership, string $reward): JsonResponse
+    {
+        $member = $request->user()->accessibleMembership($membership);
+
+        return response()->json(['data' => $this->serialize($this->memberEligibleQuery($member)
+            ->where('rewards.public_id', $reward)->firstOrFail(self::FIELDS))]);
+    }
+
+    private function memberEligibleQuery(object $member): Builder
+    {
         $today = CarbonImmutable::today($member->program->timezone)->toDateString();
         $day = (int) CarbonImmutable::parse($member->start_date, $member->program->timezone)
             ->diffInDays(CarbonImmutable::today($member->program->timezone)) + 1;
@@ -34,12 +51,20 @@ class RewardController extends Controller
             $query->whereRaw('1 = 0');
         }
 
-        return response()->json($query->orderBy('rewards.id')->simplePaginate(25, self::FIELDS)->through($this->serialize(...)));
+        return $query;
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        return response()->json($this->query()->orderByDesc('rewards.id')->simplePaginate(25, self::FIELDS)->through($this->serialize(...)));
+        $filters = $request->validate(['program' => ['nullable', PublicId::RULE], 'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:active,inactive']]);
+        $search = trim((string) ($filters['q'] ?? ''));
+        $query = $this->query()
+            ->when($filters['program'] ?? null, fn ($query, $program) => $query->where('programs.public_id', $program))
+            ->when($search !== '', fn ($query) => $query->where('rewards.name', 'like', '%'.addcslashes($search, '%_\\').'%'))
+            ->when($filters['status'] ?? null, fn ($query, $state) => $query->where('is_active', $state === 'active'));
+
+        return response()->json($query->orderByDesc('rewards.id')->simplePaginate(15, self::FIELDS)->through($this->serialize(...)));
     }
 
     public function show(string $reward): JsonResponse
@@ -62,17 +87,22 @@ class RewardController extends Controller
     public function update(Request $request, string $reward): JsonResponse
     {
         $data = $this->validated($request);
+        $imageChanged = array_key_exists('image_path', $data);
 
-        return DB::transaction(function () use ($request, $reward, $data): JsonResponse {
+        return DB::transaction(function () use ($request, $reward, $data, $imageChanged): JsonResponse {
             $record = DB::table('rewards')->where('public_id', $reward)->whereNull('archived_at')->lockForUpdate()->first();
             abort_if($record === null, 404);
             abort_if($data['stock'] < $record->stock_reserved, 409, 'Stock is already reserved.');
             $hasClaims = DB::table('reward_claims')->where('reward_id', $record->id)->exists();
             abort_if($hasClaims && ((int) $record->program_id !== $data['program_id']
                 || $record->reward_type !== $data['reward_type']), 409, 'Claimed rewards retain their program and type.');
+            $oldImagePath = $record->image_path;
             DB::table('rewards')->where('id', $record->id)->update($data);
             AuditLog::record($request->user()->id, 'reward.updated', 'reward', $record->id,
                 $request->input('reason'), array_intersect_key((array) $record, $data), $data);
+            if ($imageChanged && $oldImagePath && $oldImagePath !== $data['image_path']) {
+                RewardImage::delete($oldImagePath);
+            }
 
             return $this->show($reward);
         }, 3);
@@ -117,6 +147,10 @@ class RewardController extends Controller
             'fulfillment' => ['required', 'in:manual'],
             'voucher_valid_days' => ['required', 'integer', 'between:1,365'],
             'terms' => ['required', 'string', 'max:5000'],
+            'info' => ['nullable', 'string', 'max:5000'],
+            'how_to_use' => ['nullable', 'string', 'max:5000'],
+            'image' => array_merge(['nullable'], RewardImage::validationRules()),
+            'remove_image' => ['nullable', 'boolean'],
             'reason' => ['required', 'string', 'max:1000'],
         ]);
         unset($data['reason']);
@@ -127,6 +161,16 @@ class RewardController extends Controller
         $data['program_id'] = $program->id;
         foreach (['starts_at', 'expires_at'] as $field) {
             $data[$field] = CarbonImmutable::parse($data[$field])->utc();
+        }
+        $data['info'] = $data['info'] ?? null;
+        $data['how_to_use'] = $data['how_to_use'] ?? null;
+        $image = $data['image'] ?? null;
+        $removeImage = filter_var($data['remove_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        unset($data['image'], $data['remove_image']);
+        if ($image) {
+            $data['image_path'] = RewardImage::store($image);
+        } elseif ($removeImage) {
+            $data['image_path'] = null;
         }
 
         return $data;
@@ -141,6 +185,8 @@ class RewardController extends Controller
         foreach (['starts_at', 'expires_at'] as $field) {
             $reward->{$field} = $reward->{$field} === null ? null : CarbonImmutable::parse($reward->{$field}, 'UTC')->toIso8601String();
         }
+        $reward->image_url = RewardImage::url($reward->image_path);
+        unset($reward->image_path);
 
         return $reward;
     }

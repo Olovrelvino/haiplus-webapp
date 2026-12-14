@@ -8,6 +8,7 @@ import { checkinState } from '../components/checkin-calendar.js';
 import { programPanel } from '../components/program-time.js';
 import { consentDocuments } from '../components/consent-documents.js';
 import { section, facts, status, number, date, remotePanel, hashLink, externalLink, downloadFile, empty } from '../components/data.js';
+import { rewardsPreview } from './rewards.js';
 
 export const policyNames = { program_terms: 'Ketentuan program', progress_data: 'Pemrosesan tracker pribadi' };
 
@@ -83,6 +84,7 @@ export function homePage(context) {
                     link.className = 'home-mission-card';
                     return link;
                 }) : empty('Tidak ada misi yang perlu dikirim saat ini.')),
+            rewardsPreview({ api, base, signal, selected }),
             section('Pintasan', el('div', { class: 'home-stats' },
                 homeCard('wallet', 'Saldo poin', number(data.wallet_balance), '/member/rewards', { membership: selected.id, view: 'ledger' }),
                 homeCard('trophy', 'Lihat ranking', 'Peringkat program', '/member/rewards', { membership: selected.id }),

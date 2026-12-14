@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\PublicId;
 use App\Support\VoucherLifecycle;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 class VoucherController extends Controller
 {
     private const FIELDS = ['v.public_id as id', 'c.public_id as reward_claim_id', 'pm.public_id as program_member_id',
-        'v.code', 'v.status', 'v.issued_at', 'v.used_at', 'v.expires_at'];
+        'r.name as reward_name', 'r.reward_type', 'v.code', 'v.status', 'v.issued_at', 'v.used_at', 'v.expires_at'];
 
     public function memberIndex(Request $request, string $membership): JsonResponse
     {
@@ -28,9 +29,26 @@ class VoucherController extends Controller
         return $this->detail($voucher, $member->id);
     }
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        return $this->listing();
+        $filters = $request->validate(['program' => ['nullable', PublicId::RULE], 'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:available,used,expired']]);
+        $search = trim((string) ($filters['q'] ?? ''));
+        $like = '%'.addcslashes($search, '%_\\').'%';
+        $query = $this->query()
+            ->when($filters['program'] ?? null, fn ($query, $program) => $query->whereExists(fn ($sub) => $sub->selectRaw('1')
+                ->from('programs as p')->whereColumn('p.id', 'pm.program_id')->where('p.public_id', $program)))
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match->where('u.name', 'like', $like)
+                ->orWhere('r.name', 'like', $like)->orWhere('v.code', 'like', strtoupper($like))))
+            // "expired" is derived: an unused voucher past its date counts too (see VoucherLifecycle::effectiveStatus).
+            ->when($filters['status'] ?? null, fn ($query, $state) => match ($state) {
+                'used' => $query->where('v.status', 'used'),
+                'expired' => $query->where(fn ($match) => $match->where('v.status', 'expired')
+                    ->orWhere(fn ($open) => $open->where('v.status', 'available')->where('v.expires_at', '<=', now()))),
+                default => $query->where('v.status', 'available')->where('v.expires_at', '>', now()),
+            });
+
+        return $this->listing(null, $query);
     }
 
     public function show(string $voucher): JsonResponse
@@ -52,10 +70,10 @@ class VoucherController extends Controller
         return $this->detail($voucher);
     }
 
-    private function listing(?int $member = null): JsonResponse
+    private function listing(?int $member = null, ?Builder $query = null): JsonResponse
     {
-        $results = $this->query()->when($member !== null, fn ($query) => $query->where('c.program_member_id', $member))
-            ->orderByDesc('v.id')->simplePaginate(25, self::FIELDS);
+        $results = ($query ?? $this->query())->when($member !== null, fn ($query) => $query->where('c.program_member_id', $member))
+            ->orderByDesc('v.id')->simplePaginate(15, [...self::FIELDS, ...($query ? ['u.name as member_name'] : [])]);
         $results->through(function ($voucher) {
             $voucher->status = VoucherLifecycle::effectiveStatus($voucher);
 
@@ -77,6 +95,7 @@ class VoucherController extends Controller
     private function query(): Builder
     {
         return DB::table('issued_vouchers as v')->join('reward_claims as c', 'c.id', '=', 'v.reward_claim_id')
+            ->join('rewards as r', 'r.id', '=', 'c.reward_id')
             ->join('program_members as pm', 'pm.id', '=', 'c.program_member_id')
             ->join('users as u', 'u.id', '=', 'pm.user_id')->where('u.role', 'member');
     }
