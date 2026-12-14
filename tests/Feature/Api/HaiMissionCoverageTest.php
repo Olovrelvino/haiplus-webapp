@@ -97,6 +97,13 @@ class HaiMissionCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.0.status', 'to_do');
         $this->getJson("$base?status=to_do")->assertOk()->assertJsonCount(0, 'data');
         $this->getJson("$base?status=bogus")->assertUnprocessable();
+        // Search narrows by mission title (wildcards are literal) while the status counts stay whole.
+        $this->getJson("$base?q=Test")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('counts.overdue', 1);
+        $this->getJson("$base?q=no-such-mission")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$base?q=%25")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$base?type=story")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("$base?type=tiktok")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("$base?type=bogus")->assertUnprocessable();
         $this->getJson("$base/{$foreign->public_id}")->assertNotFound();
         $detail = $this->getJson("$base/{$next->public_id}")->assertOk()
             ->assertJsonPath('data.program_member_id', $owner->public_id)

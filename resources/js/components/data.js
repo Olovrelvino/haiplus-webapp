@@ -55,11 +55,12 @@ export function remotePanel(load, render, signal) {
     return node;
 }
 
-export function collection(api, path, renderRow, { signal, headers, page = 1, pageKey = 'page', intro } = {}) {
+export function collection(api, path, renderRow, { signal, headers, page = 1, pageKey = 'page', intro, noData } = {}) {
     const read = (signal) => api.request(`${path}${path.includes('?') ? '&' : '?'}page=${page}`, { signal });
     return remotePanel(read, (result, refresh) => {
         const rows = result.data ?? [];
-        const content = headers ? table(headers, rows.map((row) => renderRow(row, refresh))) : rows.length ? rows.map((row) => renderRow(row, refresh)) : empty();
+        const content = headers ? table(headers, rows.map((row) => renderRow(row, refresh)))
+            : rows.length ? rows.map((row) => renderRow(row, refresh)) : empty(typeof noData === 'function' ? noData(result) : noData);
         const params = new URLSearchParams(location.search);
         const current = location.pathname;
         const paging = el('nav', { class: 'state-actions', 'aria-label': 'Halaman daftar' });

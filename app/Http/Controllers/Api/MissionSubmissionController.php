@@ -30,7 +30,11 @@ class MissionSubmissionController extends Controller
         $member = $request->user()->accessibleMembership($membership);
         $pagination = $request->validate(['page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'between:1,50']]);
-        $tab = $request->validate(['status' => ['sometimes', 'in:to_do,submitted,rejected,approved,overdue']])['status'] ?? null;
+        $filters = $request->validate(['status' => ['sometimes', 'in:to_do,submitted,rejected,approved,overdue'], 'q' => ['sometimes', 'nullable', 'string', 'max:100'], 'type' => ['sometimes', 'nullable', 'in:tiktok,reels,story']]);
+        $tab = $filters['status'] ?? null;
+        $search = trim((string) ($filters['q'] ?? ''));
+        // Legacy mission types stay reachable through the filter of their platform.
+        $types = ['tiktok' => ['tiktok', 'instagram_reels_tiktok'], 'reels' => ['reels', 'instagram_reels', 'instagram_reels_tiktok'], 'story' => ['story', 'instagram_story']][$filters['type'] ?? ''] ?? null;
         $now = now();
         $base = fn () => $this->assignments()->where('a.program_member_id', $member->id)
             ->where(fn (Builder $query) => $query->where('m.status', '<>', 'archived')->orWhereNotIn('a.status', ['to_do', 'revision']));
@@ -42,7 +46,10 @@ class MissionSubmissionController extends Controller
                 COALESCE(SUM(CASE WHEN x.status = 'submitted' THEN 1 ELSE 0 END), 0) as submitted,
                 COALESCE(SUM(CASE WHEN x.status = 'rejected' THEN 1 ELSE 0 END), 0) as rejected,
                 COALESCE(SUM(CASE WHEN x.status = 'approved' THEN 1 ELSE 0 END), 0) as approved", [$now])->first();
-        $query = $base()->when($tab === 'overdue', $overdue)
+        // Search narrows the list only; the status counts above stay for the whole membership.
+        $query = $base()->when($types !== null, fn (Builder $query) => $query->whereIn('m.type', $types))
+            ->when($search !== '', fn (Builder $query) => $query->where('m.title', 'like', '%'.addcslashes($search, '%_\\').'%'))
+            ->when($tab === 'overdue', $overdue)
             ->when($tab !== null && $tab !== 'overdue', fn (Builder $query) => $query
                 ->when($tab === 'to_do', fn (Builder $inner) => $inner->whereIn('a.status', ['to_do', 'revision'])->where('a.due_at', '>=', $now),
                     fn (Builder $inner) => $inner->where('a.status', $tab)))

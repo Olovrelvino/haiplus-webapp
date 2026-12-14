@@ -4,6 +4,7 @@ import { section, facts, status, number, date, collection, remotePanel, hashLink
 import { requireConsent } from './member.js';
 import { avatar } from '../layouts/shells.js';
 import { validateScreenshots } from '../components/screenshot-files.js';
+import { navigate } from '../routing/history.js';
 
 const MAX_SCREENSHOTS = 3;
 const submissionLabel = version => `Pengajuan #${number(version)}`;
@@ -73,7 +74,7 @@ function submissionReview({ api, path, signal, data, refresh, timezone, onReview
         const decision = inputField('decision', 'Keputusan', { type: 'hidden', value: 'approved' });
         const comment = inputField('comment', 'Catatan untuk KOL', { type: 'textarea', maxlength: 1000, placeholder: 'Tuliskan hasil review atau alasan penolakan…', help: 'Wajib diisi untuk setiap keputusan.' });
         review = mutationForm({ api, path: `${path}/submissions/${latest.id}/review`, signal,
-            label: `Approve · +${number(data.point_value)} poin`, fields: [decision, comment],
+            label: 'Approve', fields: [decision, comment],
             body: values => ({ ...values, comment: values.comment.trim() }),
             confirm: values => values.decision === 'approved' ? `Setujui bukti ${submissionLabel(latest.version).toLowerCase()}? Kredit ${number(data.point_value)} poin akan diperiksa dan diterbitkan oleh server.` : 'Tolak submission ini? Penolakan bersifat final untuk assignment ini, tanpa kredit poin. Member tidak dapat mengirim ulang.', onSuccess: onReviewed ?? refresh });
         review.classList.add('review-decision-form');
@@ -82,12 +83,12 @@ function submissionReview({ api, path, signal, data, refresh, timezone, onReview
         approve.classList.add('button--approve');
         approve.dataset.decision = 'approved';
         approve.prepend(icon('check'));
-        const reject = el('button', { type: 'submit', class: 'button button--secondary', 'data-decision': 'rejected' }, icon('close'), 'Reject');
+        const reject = el('button', { type: 'submit', class: 'button button--secondary button--reject', 'data-decision': 'rejected' }, icon('close'), 'Reject');
         review.addEventListener('submit', event => {
             decision.input.value = event.submitter?.dataset.decision ?? 'approved';
         }, true);
         review.append(el('div', { class: 'review-decisions' }, reject, approve),
-            el('p', { class: 'review-points-note' }, 'Poin diterbitkan sekali saat approve dan tercatat di ledger.'));
+            el('p', { class: 'review-points-note' }, `Approve menerbitkan +${number(data.point_value)} poin sekali dan tercatat di ledger.`));
         const observer = new MutationObserver(() => {
             reject.disabled = approve.disabled;
         });
@@ -105,7 +106,8 @@ function submissionReview({ api, path, signal, data, refresh, timezone, onReview
             latest?.content_url ? contentLink(latest.content_url) : null,
             el('p', { class: 'review-evidence-caption' }, latest ? `Screenshot (${number(latest.assets.length)}) · klik gambar untuk memperbesar` : 'Belum ada submission.'),
             el('div', { class: 'review-proof-history' },
-                latest?.assets.length ? el('div', { class: 'review-screenshots' }, latest.assets.map(asset => screenshot(asset, latest.version))) : el('p', { class: 'review-no-screenshot' }, 'Tidak ada screenshot pada pengajuan ini.'), timeline)),
+                el('section', { class: 'review-proof-current', 'aria-label': 'Kondisi saat ini' }, el('h3', {}, 'Kondisi saat ini'),
+                    latest?.assets.length ? el('div', { class: 'review-screenshots' }, latest.assets.map(asset => screenshot(asset, latest.version))) : el('p', { class: 'review-no-screenshot' }, 'Tidak ada screenshot pada pengajuan ini.')), timeline)),
         review);
 }
 
@@ -266,17 +268,53 @@ export function memberMissions(context) {
     const { api, base, signal, selected, params } = context;
     return requireConsent(context, 'program_terms', () => params.has('assignment')
         ? missionDetail({ api, path: `${base}/mission-assignments/${params.get('assignment')}`, signal, timezone: selected.program.timezone, back: hashLink('Kembali ke daftar misi', '/member/missions', { membership: selected.id, program_page: params.get('program_page') }) })
-        : collection(api, `${base}/mission-assignments${['to_do', 'submitted', 'rejected', 'approved', 'overdue'].includes(params.get('status')) ? `?status=${params.get('status')}` : ''}`, (mission) => missionCard(mission, selected.program.timezone,
+        : collection(api, `${base}/mission-assignments${listQuery(params)}`, (mission) => missionCard(mission, selected.program.timezone,
             hashLink('Lihat brief dan bukti', '/member/missions', { membership: selected.id, program_page: params.get('program_page'), assignment: mission.id })),
-        { signal, page: params.get('page') ?? 1, intro: (result) => {
-            const counts = result.counts ?? {};
-            const filter = params.get('status') ?? '';
-            return [el('section', {class:'mission-summary'}, el('strong',{}, `${number(counts.approved)} dari ${number(counts.all)} misi disetujui`), el('p',{}, 'Poin diberikan setelah approval'), el('progress',{max:Math.max(1,counts.all ?? 0),value:counts.approved ?? 0,'aria-label':'Misi disetujui'})),
-                el('nav',{class:'mission-filters','aria-label':'Filter status misi'}, [['','Semua','all'],['to_do','To Do','to_do'],['submitted','Submitted','submitted'],['rejected','Rejected','rejected'],['approved','Approved','approved'],['overdue','Overdue','overdue']].map(([value,label,key]) => {
-                    const link = hashLink([label, el('span',{},number(counts[key]))], '/member/missions', {...Object.fromEntries(params),status:value,page:''});
-                    if (filter === value) link.setAttribute('aria-current','page'); return link;
-                })), !result.data.length ? empty(filter === 'overdue' ? 'Tidak ada misi overdue.' : 'Tidak ada misi dengan status ini.') : null];
-        } }));
+        { signal, page: params.get('page') ?? 1,
+            noData: () => params.get('q') ? 'Tidak ada misi yang cocok dengan pencarian atau filter.' : params.get('status') === 'overdue' ? 'Tidak ada misi overdue.' : 'Tidak ada misi dengan status ini.',
+            intro: (result) => {
+                const counts = result.counts ?? {};
+                return [el('section', {class:'mission-summary'}, el('strong',{}, `${number(counts.approved)} dari ${number(counts.all)} misi disetujui`), el('p',{}, 'Poin diberikan setelah approval'), el('progress',{max:Math.max(1,counts.all ?? 0),value:counts.approved ?? 0,'aria-label':'Misi disetujui'})),
+                    missionTools(params, counts)];
+            } }));
+}
+
+const missionStatuses = [['', 'Semua', 'all'], ['to_do', 'To Do', 'to_do'], ['submitted', 'Submitted', 'submitted'], ['rejected', 'Rejected', 'rejected'], ['approved', 'Approved', 'approved'], ['overdue', 'Overdue', 'overdue']];
+
+function listQuery(params) {
+    const query = new URLSearchParams();
+    if (missionStatuses.some(([value]) => value && value === params.get('status'))) query.set('status', params.get('status'));
+    const search = (params.get('q') ?? '').trim().slice(0, 100);
+    if (search) query.set('q', search);
+    return query.size ? `?${query}` : '';
+}
+
+// Search box on top, status dropdown below (replaces the old chip row); full width so it fits a phone.
+function missionTools(params, counts) {
+    const go = changes => {
+        // Read the live URL, not the render-time params: while typing, the app keeps this very input (and these handlers) across re-renders.
+        const next = new URLSearchParams(location.search);
+        for (const [key, value] of Object.entries(changes)) value ? next.set(key, value) : next.delete(key);
+        next.delete('page');
+        navigate(`/member/missions?${next}`);
+    };
+    const current = params.get('q') ?? '';
+    const box = el('input', { type: 'search', name: 'q', value: current, placeholder: 'Cari judul misi...', maxlength: 100, enterkeyhint: 'search', inputmode: 'search',
+        autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Cari judul misi' });
+    // Mobile habits: Enter / the keyboard's search key applies; clearing the box (the x button, Backspace, Escape) brings every mission back.
+    const clear = () => { if (new URLSearchParams(location.search).get('q')) go({ q: '' }); };
+    box.addEventListener('input', () => { if (!box.value.trim()) clear(); });
+    box.addEventListener('search', () => { if (!box.value) clear(); });
+    box.addEventListener('keydown', event => { if (event.key === 'Escape' && box.value) { box.value = ''; clear(); } });
+    const select = (name, label, glyph, value, options) => {
+        const field = inputField(name, label, { required: false, leadingIcon: glyph, value, options });
+        field.node.querySelector('label').classList.add('sr-only');
+        field.input.addEventListener('change', () => go({ [name]: field.input.value }));
+        return field.node;
+    };
+    return el('form', { class: 'mission-tools', role: 'search', onSubmit: event => { event.preventDefault(); go({ q: box.value.trim() }); } },
+        el('div', { class: 'mission-search' }, icon('search'), box),
+        select('status', 'Filter status misi', 'filter', params.get('status') ?? '', missionStatuses.map(([value, label, key]) => [value, `${label} (${number(counts[key])})`])));
 }
 
 export function missionCard(mission, timezone, link) {
