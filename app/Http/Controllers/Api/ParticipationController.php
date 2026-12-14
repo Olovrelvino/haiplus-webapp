@@ -69,6 +69,12 @@ class ParticipationController extends Controller
             'checkins_today' => (clone $checkins)->where('c.checkin_date', $today->toDateString())->count(),
             'missions_due' => (clone $due)->distinct()->count('m.id'),
             'checkin_trend' => $trend,
+            // Whole program so far: from the first member's start date until today (WIB).
+            'summary' => ParticipationAnalytics::forProgram($program, ['range' => 'custom', 'to' => $trendToday->toDateString(),
+                'from' => min((string) (DB::table('program_members')->where('program_id', $program->id)->min('start_date') ?? $trendToday->toDateString()), $trendToday->toDateString())])['summary'],
+            // "Total Poin" card: the leaderboard's own total, not points issued in a period, so
+            // redeeming a reward/voucher never moves this number (see leaderboardPointsTotal).
+            'leaderboard_points_total' => ParticipationAnalytics::leaderboardPointsTotal($program),
             'due_missions' => $due->joinSub($missionCounts, 'counts', 'counts.mission_id', '=', 'm.id')
                 ->groupBy('m.id', 'm.public_id', 'm.title', 'm.point_value', 'counts.recipient_count', 'counts.submitted_count')
                 ->select(['m.public_id as id', 'm.title', 'm.point_value', 'counts.recipient_count', 'counts.submitted_count'])
@@ -89,8 +95,13 @@ class ParticipationController extends Controller
     {
         if ($request->query('only') === 'analytics') {
             $filters = $this->analyticsFilters($request);
-            return response()->json(['data' => ParticipationAnalytics::forProgram(Program::query()->where('public_id', $program)->firstOrFail(), $filters)],
-                200, ['Cache-Control' => 'no-store']);
+            $programModel = Program::query()->where('public_id', $program)->firstOrFail();
+            // "Poin Diterbitkan" mirrors the Dashboard's "Total Poin": the leaderboard's own total,
+            // not points issued within the selected period, so the two cards never show different
+            // numbers for what reads like the same thing.
+            $analytics = ParticipationAnalytics::forProgram($programModel, $filters);
+            $analytics['summary']['total_points_issued'] = ParticipationAnalytics::leaderboardPointsTotal($programModel);
+            return response()->json(['data' => $analytics], 200, ['Cache-Control' => 'no-store']);
         }
         $data = $request->validate([
             'member' => ['nullable', 'uuid:4'],
@@ -110,6 +121,7 @@ class ParticipationController extends Controller
     // One CSV row per member: the participation table columns, then the detail-page recap, in the same order and wording as the screen.
     public function export(Request $request, string $program): StreamedResponse
     {
+        if ($request->query('only') === 'analytics') return $this->exportAnalytics($request, $program);
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:255'], 'status' => ['nullable', 'in:'.self::STATUSES]]);
         $programModel = Program::query()->where('public_id', $program)->firstOrFail();
         $members = $this->members($programModel, $filters);
@@ -126,22 +138,73 @@ class ParticipationController extends Controller
                     $row = $rows[$member->public_id];
                     $progress = $row['progress'];
                     $percentage = $progress['checkins']['percentage'] ?? null;
-                    $fields = [$member->public_id, ++$number, $row['name'], $this->programDay($row), $progress['checkins']['completed'] ?? '',
+                    $this->csvRow($output, [$member->public_id, ++$number, $row['name'], $this->programDay($row), $progress['checkins']['completed'] ?? '',
                         $percentage === null ? 'Belum tersedia' : str_replace('.', ',', (string) $percentage).'%',
                         $row['last_checkin_at'] ? CarbonImmutable::parse($row['last_checkin_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : 'Belum ada check-in',
                         $row['status'] === 'active' ? 'Active' : 'Inactive', $row['status'], $row['start_date'], $row['end_date'], $row['checkins'],
                         $row['submitted_missions'], $row['approved_missions'], $progress['missions']['total'] ?? '', $row['point_balance'],
-                        $row['deleted_at'] ? CarbonImmutable::parse($row['deleted_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : ''];
-                    foreach ($fields as &$value) {
-                        if (is_string($value) && preg_match('/^[\s\p{Z}\x{FEFF}]*[=+@-]|^[\t\r\n]/u', $value)) $value = "'".$value;
-                    }
-                    unset($value);
-                    fputcsv($output, $fields, escape: '');
+                        $row['deleted_at'] ? CarbonImmutable::parse($row['deleted_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : '']);
                 }
             });
 
             fclose($output);
         }, 'participation.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
+    }
+
+    // One CSV, in the same blocks as the Analytics Programs screen (summary, trend, content, submissions, missions), each with its own header row.
+    private function exportAnalytics(Request $request, string $program): StreamedResponse
+    {
+        $filters = $this->analyticsFilters($request);
+        $programModel = Program::query()->where('public_id', $program)->firstOrFail();
+        $data = ParticipationAnalytics::forProgram($programModel, $filters);
+        $data['summary']['total_points_issued'] = ParticipationAnalytics::leaderboardPointsTotal($programModel);
+
+        return response()->streamDownload(function () use ($data): void {
+            $output = fopen('php://output', 'wb');
+            $summary = $data['summary'];
+            fputcsv($output, ['Ringkasan Program'], escape: '');
+            fputcsv($output, ['Metrik', 'Nilai'], escape: '');
+            $this->csvRow($output, ['Periode', $data['from'].' s.d. '.$data['to'].' ('.$data['timezone'].')']);
+            $this->csvRow($output, ['Total Member', $summary['total_members']]);
+            $this->csvRow($output, ['Check-in Valid', $summary['valid_checkins']]);
+            $this->csvRow($output, ['Compliance Rate (%)', $summary['checkin_compliance'] ?? 'Belum tersedia']);
+            $this->csvRow($output, ['Assignment Misi', $summary['total_assignments']]);
+            $this->csvRow($output, ['Penyelesaian Misi (%)', $summary['mission_completion_rate'] ?? 'Belum tersedia']);
+            $this->csvRow($output, ['Poin Diterbitkan', $summary['total_points_issued']]);
+            fputcsv($output, [], escape: '');
+
+            fputcsv($output, ['Tren Check-in Harian'], escape: '');
+            fputcsv($output, ['Tanggal', 'Jumlah Check-in'], escape: '');
+            foreach ($data['checkin_trend'] as $row) $this->csvRow($output, [$row['date'], $row['checkins']]);
+            fputcsv($output, [], escape: '');
+
+            fputcsv($output, ['Distribusi Jenis Konten'], escape: '');
+            fputcsv($output, ['Jenis Konten', 'Total Assignment', 'Approved'], escape: '');
+            foreach ($data['content_types'] as $row) $this->csvRow($output, [$row['type'], $row['assignments'], $row['approved']]);
+            fputcsv($output, [], escape: '');
+
+            fputcsv($output, ['Status Submission'], escape: '');
+            fputcsv($output, ['Status', 'Total'], escape: '');
+            foreach ($data['submission_statuses'] as $row) $this->csvRow($output, [$row['status'], $row['total']]);
+            fputcsv($output, [], escape: '');
+
+            fputcsv($output, ['Performa Misi (5 Teratas)'], escape: '');
+            fputcsv($output, ['Judul Misi', 'Tipe', 'Assigned', 'Approved', 'Submitted', 'Rejected', 'Overdue', 'Pending'], escape: '');
+            foreach ($data['mission_performance']['data'] as $row) {
+                $this->csvRow($output, [$row['title'], $row['type'], $row['assigned'], $row['approved'], $row['submitted'], $row['rejected'], $row['overdue'], $row['pending']]);
+            }
+            fclose($output);
+        }, 'analytics-programs.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
+    }
+
+    // Guards every data cell against spreadsheet formula injection (a value starting with =, +, @ or - opens as a formula in Excel/Sheets).
+    private function csvRow($output, array $fields): void
+    {
+        foreach ($fields as &$value) {
+            if (is_string($value) && preg_match('/^[\s\p{Z}\x{FEFF}]*[=+@-]|^[\t\r\n]/u', $value)) $value = "'".$value;
+        }
+        unset($value);
+        fputcsv($output, $fields, escape: '');
     }
 
     public function checkins(string $programMember): JsonResponse
@@ -219,7 +282,10 @@ class ParticipationController extends Controller
 
     private function analyticsFilters(Request $request): array
     {
-        return $request->validate(['range' => ['bail', 'sometimes', 'string', 'in:7,30,custom'],
+        return $request->validate(['range' => ['bail', 'sometimes', 'string', 'in:7,14,30,custom'],
+            'mission_sort' => ['sometimes', 'in:most_assigned,fewest_assigned,highest_completion,lowest_completion,most_overdue,needs_review'],
+            'mission_status' => ['sometimes', 'in:not_started,in_progress,completed,overdue,rejected'],
+            'mission_page' => ['sometimes', 'integer', 'min:1'],
             'from' => ['bail', 'required_if:range,custom', 'string', 'date_format:Y-m-d', 'before_or_equal:to'],
             'to' => ['bail', 'required_if:range,custom', 'string', 'date_format:Y-m-d', 'before_or_equal:'.CarbonImmutable::today('Asia/Jakarta')->toDateString(),
                 function ($attribute, $value, $fail) use ($request): void {

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\ProgramMember;
 use App\Models\User;
+use App\Support\ParticipationAnalytics;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,8 +44,7 @@ class LeaderboardController extends Controller
             ->join('users as u', 'u.id', '=', 'pm.user_id')
             ->where('pm.program_id', $program->id)->where('u.role', User::MEMBER)->where('u.status', 'active')
             ->whereIn('pm.status', ['active', 'completed'])
-            ->whereIn('points.event_type', ['onboarding', 'daily_checkin', 'mission_approved', 'weekly_reflection',
-                'healthy_habit_challenge', 'instagram_story', 'instagram_reels', 'tiktok', 'instagram_reels_tiktok', 'content_insights', 'participation_reversal'])
+            ->whereIn('points.event_type', ParticipationAnalytics::RANKING_EVENT_TYPES)
             ->where('points.ranking_eligible', true)
             ->where('points.ranking_date', '<=', $today->toDateString())
             ->whereColumn('points.ranking_date', '>=', 'pm.start_date')
