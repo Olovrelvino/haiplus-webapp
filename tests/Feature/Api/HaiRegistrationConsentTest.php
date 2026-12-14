@@ -12,7 +12,7 @@ class HaiRegistrationConsentTest extends HaiApiTestCase
         return [
             'name' => 'Consent Fixture', 'email' => 'consent@example.test', 'phone' => '081234567890',
             'password' => 'SyntheticPassword123!', 'password_confirmation' => 'SyntheticPassword123!',
-            'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50',
+            'gender' => 'female', 'initial_weight_kg' => '63.25', 'initial_height_cm' => '167.50',
             'consents' => [
                 'program_terms' => ['version' => 'v1', 'accepted' => true],
                 'progress_data' => ['version' => 'v1', 'accepted' => true],

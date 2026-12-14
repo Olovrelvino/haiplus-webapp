@@ -54,7 +54,7 @@ class HaiPasswordFeedbackTest extends HaiApiTestCase
         $this->assertTrue(Hash::check('SyntheticCurrent123', $admin->fresh()->password));
         $this->assertDatabaseMissing('audit_logs', ['action' => 'account.password_updated']);
 
-        $version = $admin->auth_version;
+        $version = $admin->fresh()->auth_version;
         $this->get('/api/csrf-cookie')->assertNoContent();
         $session = $this->app['request']->session();
         $sessionId = $session->getId();

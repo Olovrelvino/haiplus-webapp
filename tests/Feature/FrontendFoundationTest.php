@@ -21,16 +21,18 @@ class FrontendFoundationTest extends TestCase
 
     public function test_auth_shortcuts_and_phase_one_policy_pages_are_accessible(): void
     {
-        $this->get('/login')->assertRedirect('/#/login');
-        $this->get('/register')->assertRedirect('/#/register');
+        // The SPA shell is served directly (History API routing), not redirected to a hash route.
+        $this->get('/login')->assertOk()->assertSee('id="app"', false);
+        $this->get('/register')->assertOk()->assertSee('id="app"', false);
         $this->postJson('/login')->assertMethodNotAllowed();
         $this->postJson('/register')->assertMethodNotAllowed();
 
-        foreach (['ketentuan-program', 'data-progres', 'leaderboard'] as $slug) {
+        $titles = ['ketentuan-program' => 'Ketentuan Program', 'data-progres' => 'Pemrosesan Tracker Pribadi', 'leaderboard' => 'Ketentuan Leaderboard Program'];
+        foreach ($titles as $slug => $title) {
             $this->get("/kebijakan/{$slug}")
                 ->assertOk()
                 ->assertSee('HAI+', false)
-                ->assertSee('Catatan pra-rilis', false);
+                ->assertSee($title, false);
         }
 
         $this->get('/kebijakan/tidak-ada')->assertNotFound();
