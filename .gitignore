@@ -57,6 +57,5 @@ Thumbs.db
 *.swp
 *~
 
-/graphify-out/
 /.claude/
 /.agents/skills/graphify/
