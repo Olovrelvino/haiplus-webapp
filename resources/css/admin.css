@@ -1,6 +1,7 @@
 @layer components {
     .admin-shell h1 {
         font: 800 24px/30px var(--hai-font-family);
+        color: var(--hai-role-heading-key);
     }
 
     .admin-shell h2 {
@@ -63,6 +64,7 @@
     .admin-shell .panel {
         border-radius: 20px;
         padding: 20px;
+        box-shadow: var(--hai-shadow-card);
     }
 
     .admin-settings {
@@ -315,43 +317,152 @@
         min-width: 0;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 24px 36px 32px;
+        grid-template-rows: 40px 36px 32px;
+        align-content: start;
         gap: 12px;
         padding: 20px;
         border-radius: var(--hai-radius-feature);
-        color: var(--hai-color-text-primary);
+        color: #fff;
         text-align: left;
         text-decoration: none;
-        box-shadow: 0 2px 6px rgb(66 43 35 / 6%);
+        background:
+            radial-gradient(circle at 88% -14%, rgb(255 255 255 / 14%) 0, rgb(255 255 255 / 0%) 60%),
+            linear-gradient(135deg, #a34e2c 0%, #873b20 55%, #66341f 100%);
+        box-shadow:
+            0 10px 22px rgb(102 52 31 / 35%),
+            0 1px 3px rgb(102 52 31 / 18%),
+            inset 0 1px 0 rgb(255 255 255 / 12%);
+        transition:
+            transform 160ms ease,
+            box-shadow 160ms ease,
+            background-color 160ms ease;
     }
 
+    /* One consistent icon chip for all four cards (same circular treatment as the Home member
+       "Pintasan" shortcuts), not a per-tone color hierarchy: that was also why one card's icon
+       went green on a "calm" zero-count state, breaking the set. Frosted glass + gold glyph so the
+       badge reads against the terracotta card instead of blending into it. */
     .admin-kpi > .icon {
-        width: 24px;
-        height: 24px;
-        color: var(--hai-color-action-primary);
+        width: 20px;
+        height: 20px;
+        padding: 10px;
+        border-radius: 50%;
+        box-sizing: content-box;
+        background:
+            radial-gradient(circle at 30% 24%, rgb(255 255 255 / 35%) 0, rgb(255 255 255 / 0%) 60%),
+            rgb(255 255 255 / 14%);
+        box-shadow:
+            inset 0 1px 1px rgb(255 255 255 / 35%),
+            inset 0 -2px 4px rgb(0 0 0 / 18%),
+            0 2px 5px rgb(0 0 0 / 20%);
+        color: #ffd58a;
+    }
+
+    .dashboard-count-badge {
+        display: inline-flex;
+        align-items: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 999px;
+        background: #f0e6df;
+        color: #713b29;
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dashboard-count-badge--action {
+        background: #a95030;
+        color: #fff;
+    }
+
+    .dashboard-trend-average {
+        margin-left: 8px;
+        font-weight: 600;
+        color: var(--hai-color-text-primary);
+    }
+
+    .deadline-row-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .deadline-badge {
+        flex: none;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--hai-role-subtle);
+        color: var(--hai-neutral-text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .deadline-row--warning .deadline-badge {
+        background: #fdecd1;
+        color: #92400e;
+    }
+
+    .deadline-row--danger .deadline-badge {
+        background: #fee2e2;
+        color: #b91c1c;
     }
 
     .admin-kpi h2 {
+        align-self: start;
         margin: 0;
+        color: #ffd58a;
         font-size: 13px;
         font-weight: 600;
         line-height: 18px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
         overflow-wrap: anywhere;
     }
 
     .admin-kpi .metric {
+        align-self: end;
+        color: #fff;
         font-size: 28px;
         line-height: 32px;
         font-variant-numeric: tabular-nums;
     }
 
     .admin-shell .admin-kpi:hover {
-        background: var(--hai-color-surface-ops);
+        transform: translateY(-6px);
+        background:
+            radial-gradient(circle at 88% -14%, rgb(255 255 255 / 20%) 0, rgb(255 255 255 / 0%) 60%),
+            linear-gradient(135deg, #b1572f 0%, #873b20 55%, #572c19 100%);
+        box-shadow:
+            0 20px 34px rgb(102 52 31 / 42%),
+            0 4px 8px rgb(102 52 31 / 20%),
+            inset 0 1px 0 rgb(255 255 255 / 16%);
+    }
+
+    .admin-shell .admin-kpi:active {
+        transform: translateY(-2px);
+        box-shadow:
+            0 8px 16px rgb(102 52 31 / 32%),
+            0 1px 3px rgb(102 52 31 / 18%);
     }
 
     .admin-shell .admin-kpi:focus-visible {
         outline: 2px solid var(--hai-color-focus-ring);
         outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .admin-shell .admin-kpi {
+            transition: none;
+        }
+
+        .admin-shell .admin-kpi:is(:hover, :active) {
+            transform: none;
+        }
     }
 
     .dashboard-columns {
@@ -384,7 +495,12 @@
         font-size: 11px;
     }
 
-    .deadline-row > :is(strong, p) {
+    .deadline-row--warning,
+    .deadline-row--danger {
+        border-bottom-color: var(--hai-color-border-subtle);
+    }
+
+    .deadline-row :is(strong, p) {
         min-width: 0;
         overflow-wrap: anywhere;
     }
@@ -1142,11 +1258,11 @@
     }
 
     .points-table-card tbody tr:nth-child(even) {
-        background: var(--hai-color-surface-ops);
+        background: var(--hai-color-surface-subtle);
     }
 
     .points-table-card tbody tr:hover {
-        background: var(--hai-color-surface-subtle);
+        background: var(--hai-color-surface-selected);
     }
 
     .points-ledger-card {
@@ -2699,7 +2815,7 @@
         gap: 0;
         padding: 0;
         border-radius: 20px;
-        max-width: 640px;
+        max-width: 820px;
         overflow: hidden;
     }
 
@@ -2747,6 +2863,12 @@
         line-height: 16px;
         letter-spacing: 0.04em;
         text-transform: uppercase;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .kol-profile-note {
+        margin: 0 0 12px;
+        font-size: 13px;
         color: var(--hai-color-text-secondary);
     }
 
@@ -2868,6 +2990,20 @@
         width: 440px;
     }
 
+    /* Content-sized columns, not an equal three-way split: "Voucher Management" is much longer than
+       "Reward Claims", so an equal 1fr split either wrapped it or stretched the whole bar to fit it. */
+    .points-tabs.rewards-tabs {
+        grid-template-columns: repeat(3, auto);
+        gap: 16px;
+        width: max-content;
+        max-width: 100%;
+    }
+
+    .rewards-tabs > a {
+        padding-inline: 16px;
+        white-space: nowrap;
+    }
+
     .reports-tabs > a {
         display: flex;
         align-items: center;
@@ -2954,55 +3090,146 @@
         }
     }
 
-    .reports-analytics-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .reports-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
         gap: 16px;
     }
 
-    .reports-analytics-grid > .panel {
+    .reports-toolbar-text {
+        display: grid;
+        flex: 1 1 320px;
+        gap: 4px;
         min-width: 0;
-        box-shadow: 0 2px 6px rgb(66 43 35 / 6%);
     }
 
-    .reports-date-filter {
+    .reports-toolbar-text > h2 {
+        margin: 0;
+        font-size: 22px;
+        line-height: 28px;
+    }
+
+    .reports-toolbar-text > .admin-scope {
+        margin: 0;
+        font-size: 14px;
+        line-height: 20px;
+    }
+
+    .reports-range {
+        margin: 0;
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 600;
+        color: #b4532f;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .reports-period {
         display: flex;
-        align-items: flex-end;
         flex-wrap: wrap;
-        gap: 12px;
+        align-items: flex-end;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-left: auto;
     }
 
-    .reports-date-filter > .field {
-        flex: 1 1 160px;
+    .reports-period-group {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: flex-end;
+        gap: 10px;
+    }
+
+    .reports-period .field {
+        flex: 0 1 200px;
         min-width: 0;
-        max-width: 220px;
     }
 
-    .reports-date-filter .select-trigger {
+    .reports-period > [hidden] {
+        display: none;
+    }
+
+    .reports-period .select-trigger {
         min-height: 44px;
         padding-inline: 14px;
     }
 
-    .reports-date-filter > [hidden] {
-        display: none;
-    }
-
-    .reports-date-filter > .button {
-        flex: 0 0 auto;
+    /* Descendant, not direct-child: the Export CSV button sits one level deeper, inside .reports-export. Same size as the period select and Terapkan so the filter row stays consistent. */
+    .reports-period .button {
+        flex: none;
         min-height: 44px;
     }
 
-    .reports-analytics .reports-trend {
-        grid-template-columns: repeat(var(--report-days), minmax(44px, 1fr));
-        overflow-x: auto;
-        max-width: 100%;
-        padding-bottom: 8px;
+    .reports-export {
+        flex: none;
+        align-self: center;
     }
 
-    .reports-definitions {
-        font-size: 12px;
-        line-height: 20px;
-        color: var(--hai-color-text-secondary);
+    .reports-export .icon {
+        width: 18px;
+        height: 18px;
+        flex: none;
+    }
+
+    .reports-export .form-feedback {
+        flex-basis: 100%;
+        max-width: 280px;
+    }
+
+    .report-overview {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 18px;
+    }
+
+    .report-overview > .report-kpi {
+        position: relative;
+        overflow: hidden;
+        padding: 16px 20px;
+        border: none;
+        border-radius: 14px;
+        background:
+            radial-gradient(circle at 88% -14%, rgb(255 255 255 / 14%) 0, rgb(255 255 255 / 0%) 60%),
+            linear-gradient(135deg, #a34e2c 0%, #873b20 55%, #66341f 100%);
+        box-shadow:
+            0 10px 22px rgb(102 52 31 / 35%),
+            inset 0 1px 0 rgb(255 255 255 / 12%);
+    }
+
+    .report-overview > .report-kpi > span {
+        color: #ffd58a;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+
+    .report-overview > .report-kpi > strong {
+        color: #fff;
+        font-weight: 700;
+    }
+
+    .report-overview > .report-kpi > small {
+        color: rgb(255 255 255 / 78%);
+    }
+
+    /* Bento layout: two independent column stacks, not four cards in one shared grid. align-items: start
+       plus each column being its own flex-column means a card's height never depends on anything in the
+       OTHER column, and within a column the next card starts right after the one above it, with no row
+       track forcing it to wait on the other column's height. */
+    .reports-analytics-grid {
+        display: grid;
+        grid-template-columns: 3fr 2fr;
+        align-items: start;
+        gap: 18px;
+    }
+
+    .reports-col {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        gap: 18px;
     }
 
     .admin-participation .reports-table-toolbar .participation-status {
@@ -3013,7 +3240,7 @@
         min-width: 72px;
     }
 
-    @media (max-width: 767px) {
+    @media (max-width: 1099px) {
         .reports-analytics-grid {
             grid-template-columns: minmax(0, 1fr);
         }
@@ -3167,11 +3394,11 @@
     }
 
     .kol-list tbody tr:nth-child(even) {
-        background: var(--hai-color-surface-ops);
+        background: var(--hai-color-surface-subtle);
     }
 
     .kol-list tbody tr:hover {
-        background: var(--hai-color-surface-subtle);
+        background: var(--hai-color-surface-selected);
     }
 
     .mission-list .mission-title-link {
@@ -3258,8 +3485,35 @@
         grid-column: 1 / -1;
     }
 
+    /* Each fact reads as one table cell: a fixed label column and a value column that wraps instead of overflowing. */
     .admin-mission-detail .facts {
         grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: var(--hai-radius-control);
+        overflow: hidden;
+    }
+
+    .admin-mission-detail .facts > div {
+        display: grid;
+        grid-template-columns: minmax(96px, 42%) minmax(0, 1fr);
+        align-items: baseline;
+        gap: 4px 12px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--hai-neutral-border);
+    }
+
+    .admin-mission-detail .facts > div:nth-child(even) {
+        background: var(--hai-role-subtle);
+    }
+
+    .admin-mission-detail .facts > div:last-child {
+        border-bottom: 0;
+    }
+
+    .admin-mission-detail .facts dt {
+        font-size: 12px;
+        min-width: 0;
     }
 
     .admin-mission-detail .facts dd,
@@ -3267,7 +3521,18 @@
         overflow-wrap: anywhere;
     }
 
+    .admin-mission-detail .facts dd {
+        font-weight: 600;
+        text-align: right;
+        min-width: 0;
+    }
+
     .admin-mission-detail .mission-brief {
+        margin: 0;
+        padding: 12px 14px;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-role-subtle);
         white-space: pre-wrap;
         overflow-wrap: anywhere;
     }
@@ -3566,7 +3831,7 @@
     }
 
     .admin-page--dashboard .dashboard-columns + .panel tbody tr:nth-child(even) {
-        background: var(--hai-color-surface-ops);
+        background: var(--hai-color-surface-subtle);
     }
 
     .admin-page--dashboard .dashboard-columns + .panel > a {
@@ -3589,6 +3854,83 @@
 
     .admin-page--dashboard .dashboard-columns + .panel > .data-state {
         margin: 0 24px 24px;
+    }
+}
+
+@layer components {
+    /* Antrean review terbaru: numbered rows, a solid status pill and a compact review button,
+       after C:\HAIplus_webapp\reference\Screenshot 2026-12-12 170600.png (a clean task table).
+       Fixed layout + explicit widths so every cell stays on one line and the row columns line up
+       top to bottom; the last column keeps extra width so its button clears the table border. */
+    .dashboard-review-queue table {
+        table-layout: fixed;
+    }
+
+    .dashboard-review-queue th,
+    .dashboard-review-queue td {
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+
+    .dashboard-review-queue th:nth-child(1),
+    .dashboard-review-queue td:nth-child(1) {
+        width: 44px;
+        text-align: center;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .dashboard-review-queue th:nth-child(3),
+    .dashboard-review-queue td:nth-child(3) {
+        width: 168px;
+    }
+
+    .dashboard-review-queue th:nth-child(4),
+    .dashboard-review-queue td:nth-child(4) {
+        width: 96px;
+        text-align: center;
+    }
+
+    .dashboard-review-queue th:nth-child(5),
+    .dashboard-review-queue td:nth-child(5) {
+        width: 142px;
+        text-align: center;
+    }
+
+    .dashboard-review-queue td:nth-child(2) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .dashboard-review-queue .status {
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: #e0793f;
+        color: #fff;
+        font-weight: 600;
+    }
+
+    .dashboard-review-queue a {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 32px;
+        padding: 0 12px;
+        border: 1px solid var(--hai-color-action-primary);
+        border-radius: 999px;
+        color: var(--hai-color-action-primary);
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+        transition: background-color 120ms ease;
+    }
+
+    .dashboard-review-queue a:hover {
+        background: var(--hai-color-surface-selected);
+    }
+
+    .dashboard-review-queue a > .icon {
+        width: 14px;
+        height: 14px;
     }
 }
 
@@ -3755,69 +4097,263 @@
 }
 
 @layer components {
-    .report-bars {
-        display: grid;
-        gap: 14px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    .report-bar-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 12px;
-        margin-bottom: 6px;
-        font-size: 13px;
-    }
-
-    .report-bar-head > span {
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-
-    .report-bar-head > strong {
+    .report-toggle {
+        display: inline-flex;
         flex: none;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 999px;
+        background: var(--hai-color-segment);
+    }
+
+    .report-toggle > .button {
+        min-height: 28px;
+        padding-block: 0;
+        padding-inline: 12px;
+        font-family: inherit;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        font-size: 12px;
+    }
+
+    .report-toggle > .button[aria-pressed='true'] {
+        background: var(--hai-color-surface-card);
+        box-shadow: 0 1px 3px rgb(66 43 35 / 15%);
+    }
+
+    .report-card {
+        align-content: start;
+        gap: 16px;
+        min-width: 0;
+        padding: 22px;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: none;
+        font-family: inherit;
+    }
+
+    .report-card :is(button, select, input) {
+        font-family: inherit;
+    }
+
+    .report-card-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        min-height: 36px;
+    }
+
+    .report-card-head > h2 {
+        min-width: 0;
+        margin: 0;
+        font-size: 17px;
+        line-height: 24px;
+        font-weight: 600;
+    }
+
+    .report-card-head .field {
+        flex: 0 1 230px;
+        min-width: 0;
+    }
+
+    .report-card-head .field > label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .report-card-head .select-trigger {
+        min-height: 36px;
+        padding: 0 10px 0 12px;
+        gap: 8px;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: 10px;
+        background: #fff;
+        transition: border-color 120ms ease;
+    }
+
+    .report-card-head .select-trigger:hover {
+        border-color: #b4532f;
+    }
+
+    .report-card-head .select-trigger > .icon {
+        flex-basis: 16px;
+        width: 16px;
+        height: 16px;
+        color: #b4532f;
+    }
+
+    .report-card-head .select-trigger-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--hai-neutral-text);
+    }
+
+    .report-card-head .select-trigger-chevron {
+        flex-basis: 16px;
+        width: 16px;
+        height: 16px;
+        margin-left: 2px;
+    }
+
+    .report-card .admin-scope {
+        margin: -10px 0 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-card > .report-footnote {
+        margin-top: auto;
+    }
+
+    .report-footnote {
+        margin: 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--hai-color-border-subtle);
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    /* KPI cells: label, big number, one muted line. Inside a card they sit in a row split by hairlines. */
+    .report-kpis {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .report-kpis > .report-kpi {
+        padding: 0 16px;
+    }
+
+    .report-kpis > .report-kpi:first-child {
+        padding-left: 0;
+    }
+
+    .report-kpis > .report-kpi + .report-kpi {
+        border-left: 1px solid var(--hai-neutral-border);
+    }
+
+    .report-kpi {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .report-kpi > span {
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-kpi > strong {
+        font-size: 28px;
+        line-height: 32px;
         font-variant-numeric: tabular-nums;
     }
 
-    .report-bar-track {
-        height: 10px;
-        border-radius: 999px;
-        background: var(--hai-color-segment);
-        overflow: hidden;
+    .report-kpi > small {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--hai-neutral-text-muted);
     }
 
-    .report-bar-track > span {
-        display: block;
-        height: 100%;
-        min-width: 2px;
+    .report-kpi > .report-delta {
+        justify-self: start;
+    }
+
+    .report-delta {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
         border-radius: 999px;
-        background: linear-gradient(90deg, #b4532f, #8a3a20);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 18px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .report-delta--up {
+        background: #dcfce7;
+        color: #15803d;
+    }
+
+    .report-delta--down {
+        background: #fee2e2;
+        color: #b91c1c;
+    }
+
+    .report-delta--flat {
+        background: var(--hai-role-subtle);
+        color: var(--hai-neutral-text-muted);
+    }
+
+    /* Check-in bars: --chart-h is shared by the axis, the gridlines and the bars, so they always line up.
+       The card is now a normal half-width grid card (not report-card--wide), so the chart's own natural
+       aspect height (viewBox 400x110, ~0.275 x its width) is close to this floor already; the floor only
+       keeps it from getting too squat on a narrow single-column phone layout. */
+    .reports-checkin-chart {
+        min-height: 150px;
+    }
+
+    /* --chart-axis-size is set by a ResizeObserver (reports.js) so this renders at a fixed ~11px
+       regardless of the SVG's viewBox stretch; the 9px fallback only shows for one frame before that. */
+    .reports-checkin-chart text {
+        font-size: var(--chart-axis-size, 9px);
+    }
+
+    .reports-checkin-chart polyline {
+        stroke-width: 1;
+    }
+
+    .reports-checkin-chart circle {
+        stroke-width: 1;
+        cursor: pointer;
+        transition: r 120ms ease;
+    }
+
+    .reports-checkin-chart circle:hover {
+        r: 3.5;
+    }
+
+    /* Donut + legend: one row on a wide card, stacked on a narrow one. Content hugs the top (under the subtitle) so leftover row height, if any, falls below it instead of splitting the gap around the chart.
+       (A plain [aria-live] selector here also matched the subtitle paragraph above it, which carries the same attribute for its own screen-reader announcement, giving the subtitle flex:1 too and opening a gap before the chart.) */
+    .report-card--content > .report-content-view {
+        display: grid;
+        flex: 1;
+        align-content: start;
     }
 
     .report-donut-wrap {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 20px;
+        justify-content: center;
+        gap: 20px 32px;
     }
 
     .report-donut {
         position: relative;
         flex: none;
-        width: 150px;
-        height: 150px;
-        border-radius: 50%;
+        width: 168px;
+        height: 168px;
     }
 
-    .report-donut::after {
-        content: '';
+    .report-donut > svg {
         position: absolute;
-        inset: 28px;
-        border-radius: 50%;
-        background: var(--hai-color-surface-card);
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
     }
 
     .report-donut > strong {
@@ -3825,44 +4361,666 @@
         inset: 0;
         z-index: 1;
         display: grid;
-        place-items: center;
-        font-size: 22px;
+        place-content: center;
+        justify-items: center;
+        font-size: 24px;
+        line-height: 28px;
         font-variant-numeric: tabular-nums;
+        pointer-events: none;
+    }
+
+    .report-donut > strong > small {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .report-donut circle[data-slice] {
+        cursor: pointer;
+        transition:
+            transform 160ms ease,
+            stroke-width 160ms ease,
+            opacity 160ms ease,
+            filter 160ms ease;
+    }
+
+    .report-donut circle[data-slice]:hover {
+        stroke-width: 7.5;
+        transform: translate(var(--dx, 0), var(--dy, 0));
+        filter: drop-shadow(0 0.6px 0.9px rgb(60 20 8 / 45%));
+    }
+
+    .report-donut:has(circle[data-slice]:hover) circle[data-slice]:not(:hover) {
+        opacity: 0.45;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .report-donut circle[data-slice] {
+            transition: none;
+        }
+
+        .report-donut circle[data-slice]:hover {
+            transform: none;
+        }
     }
 
     .report-legend {
         display: grid;
-        flex: 1 1 160px;
-        gap: 10px;
+        flex: 1 1 200px;
+        max-width: 300px;
         min-width: 0;
         margin: 0;
         padding: 0;
         list-style: none;
-        font-size: 13px;
+        font-size: 14px;
     }
 
     .report-legend > li {
-        display: flex;
+        display: grid;
+        grid-template-columns: 10px minmax(0, 1fr) auto 44px;
         align-items: center;
-        gap: 8px;
-        min-width: 0;
+        gap: 10px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--hai-neutral-border);
+    }
+
+    .report-legend > li:last-child {
+        border-bottom: 0;
     }
 
     .report-legend > li > i {
-        flex: none;
         width: 10px;
         height: 10px;
         border-radius: 50%;
     }
 
     .report-legend > li > span {
-        flex: 1;
         min-width: 0;
         overflow-wrap: anywhere;
     }
 
-    .report-legend > li > strong {
-        flex: none;
+    .report-legend > li > strong,
+    .report-legend > li > small {
         font-variant-numeric: tabular-nums;
+    }
+
+    .report-legend > li > small {
+        font-size: 13px;
+        text-align: right;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    /* Status colours, one set for the stacked bars, chips and stat dots. */
+    .report-stack {
+        display: flex;
+        height: 8px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--hai-role-subtle);
+    }
+
+    .report-stack--thick {
+        height: 10px;
+    }
+
+    .report-seg {
+        display: block;
+        flex: none;
+        height: 100%;
+        min-width: 3px;
+    }
+
+    .report-seg + .report-seg {
+        border-left: 1px solid #fff;
+    }
+
+    .report-seg--approved,
+    .report-chip--approved > i,
+    .report-stat--approved .report-stat-label > i {
+        background: var(--hai-color-status-approved-text);
+    }
+
+    .report-seg--submitted,
+    .report-chip--submitted > i {
+        background: #d99a2b;
+    }
+
+    .report-seg--overdue,
+    .report-chip--overdue > i {
+        background: #e0793f;
+    }
+
+    .report-seg--rejected,
+    .report-chip--rejected > i,
+    .report-stat--rejected .report-stat-label > i {
+        background: var(--hai-color-status-error-text);
+    }
+
+    .report-seg--revision {
+        background: #a8a29e;
+    }
+
+    .report-seg--pending {
+        background: #d6d3d1;
+    }
+
+    .report-hero {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 18px 20px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #b4532f 0%, #8a3a20 100%);
+        color: #fff;
+    }
+
+    .report-hero > div {
+        display: grid;
+        gap: 2px;
+    }
+
+    .report-hero-label {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: rgb(255 255 255 / 85%);
+    }
+
+    .report-hero > div > strong {
+        font-size: 40px;
+        line-height: 44px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .report-hero > div > small {
+        font-size: 12px;
+        color: rgb(255 255 255 / 85%);
+    }
+
+    .report-review-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 0 14px;
+        border: 1px solid rgb(255 255 255 / 40%);
+        border-radius: 999px;
+        background: rgb(255 255 255 / 14%);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: background 120ms ease;
+    }
+
+    .report-review-link:hover {
+        background: rgb(255 255 255 / 26%);
+    }
+
+    .report-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .report-stat {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        min-width: 0;
+        padding: 2px 16px;
+    }
+
+    .report-stat:first-child {
+        padding-left: 0;
+    }
+
+    .report-stat + .report-stat {
+        border-left: 1px solid var(--hai-neutral-border);
+    }
+
+    .report-stat-label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-stat-label > i {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #a8a29e;
+    }
+
+    .report-stat--rate .report-stat-label > i {
+        background: var(--hai-color-status-pending-text);
+    }
+
+    .report-stat > strong {
+        font-size: 28px;
+        line-height: 32px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .report-stat > small {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-badge {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        aspect-ratio: 1;
+        border-radius: 10px;
+        background: #f6e3da;
+        color: #b4532f;
+    }
+
+    .report-badge > .icon {
+        flex: none;
+        width: 16px;
+        height: 16px;
+    }
+
+    /* flex: 1 + min-height: 0 so this fills (and is clipped to) the card's fixed height, set live by
+       alignCardBottom in reports.js to match Status Submission's bottom edge. Short content packs from
+       the top (align-content: start); content that doesn't fit scrolls internally instead of pushing
+       the card taller. The scrollbar itself is hidden (toggleScrollHint shows a text hint in its place). */
+    .report-missions {
+        display: grid;
+        align-content: start;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        scrollbar-width: none;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .report-missions::-webkit-scrollbar {
+        display: none;
+    }
+
+    .report-missions-hint {
+        flex: none;
+        margin: 0;
+        padding-top: 2px;
+        font-size: 11px;
+        text-align: center;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-missions-empty {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        flex: 1;
+        gap: 6px;
+        min-height: 180px;
+        padding: 20px;
+        text-align: center;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-missions-empty > strong {
+        font-size: 15px;
+        color: var(--hai-neutral-text);
+    }
+
+    .report-missions-empty > p {
+        margin: 0;
+        font-size: 13px;
+        max-width: 32ch;
+    }
+
+    .report-missions-pager {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-missions-pager .button {
+        min-height: 32px;
+        padding-inline: 12px;
+    }
+
+    /* Now a half-width card (beside Status Submission), not full-width: a narrower badge column and
+       tighter gaps give the title, percentage and status chips more room so nothing crowds. */
+    .report-missions > li {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        align-items: start;
+        gap: 12px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--hai-neutral-border);
+    }
+
+    .report-missions > li:first-child {
+        padding-top: 0;
+    }
+
+    .report-missions > li:last-child {
+        padding-bottom: 0;
+        border-bottom: 0;
+    }
+
+    .report-mission-body {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .report-mission-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .report-mission-link {
+        min-width: 0;
+        overflow: hidden;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+        color: var(--hai-neutral-text);
+        text-decoration: none;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .report-mission-link:hover {
+        color: #b4532f;
+        text-decoration: underline;
+    }
+
+    .report-mission-top > strong {
+        flex: none;
+        font-size: 16px;
+        line-height: 20px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .report-mission-body > small {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .report-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .report-chip > i {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+    }
+
+    @media (max-width: 1099px) {
+        .report-overview {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 599px) {
+        .reports-period {
+            width: 100%;
+            margin-left: 0;
+            justify-content: stretch;
+        }
+
+        .reports-period-group {
+            flex: 1 1 100%;
+        }
+
+        .reports-period-group .field {
+            flex: 1 1 auto;
+        }
+
+        .report-card {
+            padding: 18px;
+        }
+
+        .report-card-head {
+            flex-wrap: wrap;
+        }
+    }
+
+    @media (max-width: 560px) {
+        .report-kpis,
+        .report-stats {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 12px;
+        }
+
+        .report-kpis > .report-kpi,
+        .report-kpis > .report-kpi:first-child,
+        .report-stat,
+        .report-stat:first-child {
+            padding: 0;
+        }
+
+        .report-kpis > .report-kpi + .report-kpi,
+        .report-stat + .report-stat {
+            padding-top: 12px;
+            border-top: 1px solid var(--hai-neutral-border);
+            border-left: 0;
+        }
+    }
+
+    .review-proof-history {
+        align-items: stretch;
+    }
+
+    .review-proof-current,
+    .review-timeline {
+        box-sizing: border-box;
+        height: auto;
+        max-height: min(520px, 70dvh);
+        padding: 14px 16px;
+        overflow-y: auto;
+        border-radius: 14px;
+        background: var(--hai-color-surface-subtle);
+        min-width: 0;
+    }
+
+    .review-proof-current > h3 {
+        margin-bottom: 12px;
+        font-size: 13px;
+        line-height: 18px;
+    }
+
+    .review-proof-current .review-no-screenshot {
+        min-height: 0;
+        padding: 0;
+        background: transparent;
+    }
+
+    .admin-shell .review-decisions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .admin-shell .review-decisions > .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-width: 0;
+        min-height: 48px;
+        padding: 0 16px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 600;
+        transition:
+            background-color 120ms ease,
+            box-shadow 120ms ease,
+            transform 120ms ease;
+    }
+
+    .admin-shell .review-decisions .icon {
+        flex: none;
+        width: 18px;
+        height: 18px;
+    }
+
+    .admin-shell .review-decisions > .button--reject {
+        border: 1px solid #e3a59e;
+        background: #fff;
+        color: #b42318;
+    }
+
+    .admin-shell .review-decisions > .button--reject:hover:not(:disabled) {
+        background: #fef2f0;
+    }
+
+    .admin-shell .review-decisions > .button--approve {
+        border: 1px solid transparent;
+        box-shadow: 0 2px 6px rgb(21 128 61 / 28%);
+    }
+
+    .admin-shell .review-decisions > .button--approve:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 12px rgb(21 128 61 / 34%);
+    }
+
+    @media (max-width: 479px) {
+        .admin-shell .review-decisions {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .mission-detail-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+    }
+
+    .mission-detail-head > h3 {
+        min-width: 0;
+        font-size: 18px;
+        line-height: 26px;
+    }
+
+    @media (min-width: 1024px) {
+        .admin-mission-detail {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: stretch;
+        }
+    }
+}
+
+@layer components {
+    /* The native scrollbar sat flush against the dialog's own rounded corner, visibly squaring it
+       off; hidden here, the content still scrolls the same, just without that visible bar. */
+    .reward-dialog {
+        width: min(680px, calc(100% - 32px));
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+        scrollbar-width: none;
+    }
+
+    .reward-dialog::-webkit-scrollbar {
+        display: none;
+    }
+
+    .reward-form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+        gap: 16px;
+        align-items: start;
+    }
+
+    .reward-image-preview {
+        display: block;
+        width: 96px;
+        height: 96px;
+        margin-top: 8px;
+        border-radius: 10px;
+        border: 1px solid var(--hai-neutral-border);
+        background: var(--hai-role-subtle);
+        object-fit: cover;
+    }
+
+    .reward-form > :is(button, [aria-live], .field:has(textarea), .field:has(.check-field)) {
+        grid-column: 1 / -1;
+    }
+
+    .reward-form > button {
+        justify-self: start;
+    }
+
+    .reward-dialog > .button--secondary {
+        margin-top: 12px;
+    }
+}
+
+@layer components {
+    /* A distinct nav rail, separate from the white content area (sidebar visual-separation request). */
+    .admin-shell .admin-sidebar {
+        background: var(--hai-role-sidebar);
+        border-right-color: var(--hai-neutral-border);
+    }
+
+    .admin-shell .admin-nav a:hover {
+        background: var(--hai-neutral-white);
+        color: var(--hai-brand-terracotta);
+    }
+
+    .admin-shell .admin-nav a[aria-current] {
+        background: var(--hai-brand-terracotta);
+        color: var(--hai-neutral-white);
+        box-shadow: var(--hai-shadow-card);
+    }
+
+    .admin-shell .admin-account > .admin-account-trigger:hover {
+        background: var(--hai-neutral-white);
+    }
+
+    .admin-shell .admin-account > .admin-account-trigger:active,
+    .admin-shell .admin-account[open] > .admin-account-trigger {
+        background: var(--hai-neutral-white);
+    }
+
+    .admin-shell .admin-menu summary:hover {
+        background: var(--hai-neutral-white);
     }
 }

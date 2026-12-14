@@ -74,4 +74,43 @@
     --hai-layout-member-nav: 76px;
     --hai-member-gutter: var(--hai-space-16);
     --hai-member-section-gap: var(--hai-space-32);
+
+    /* Official palette and color roles (see .claude/CLAUDE.md, Color Strategy). New UI uses these; the legacy tokens above stay until the restyle phase. */
+    --hai-brand-cream: #fceaca;
+    --hai-brand-peach: #ffd597;
+    --hai-brand-honey: #f6c46e;
+    --hai-brand-terracotta: #823b22;
+    --hai-neutral-white: #fff;
+    --hai-neutral-text: #292421;
+    --hai-neutral-text-muted: #746b64;
+    --hai-neutral-border: #ede7df;
+    --hai-shadow-card: 0 1px 2px rgb(41 36 33 / 4%), 0 4px 16px rgb(41 36 33 / 6%);
+    --hai-role-page: var(--hai-neutral-white);
+    --hai-role-card: var(--hai-neutral-white);
+    --hai-role-highlight: var(--hai-brand-cream);
+    --hai-role-secondary-surface: var(--hai-brand-peach);
+    --hai-role-accent: var(--hai-brand-honey);
+    --hai-role-brand: var(--hai-brand-terracotta);
+    --hai-role-heading-key: var(--hai-brand-terracotta);
+    --hai-role-subtle: color-mix(in srgb, var(--hai-brand-cream) 28%, var(--hai-neutral-white));
+    --hai-role-segment: color-mix(in srgb, var(--hai-brand-cream) 60%, var(--hai-neutral-white));
+    /* A visibly different panel from the white content area, without leaving the brand palette. */
+    --hai-role-sidebar: color-mix(in srgb, var(--hai-brand-cream) 55%, var(--hai-neutral-white));
+}
+
+/* Admin Operasional is white-first. Re-point the legacy tokens whenever the admin shell is on screen; :root, not
+   .admin-shell, so dialogs and toasts (appended to body) match. Member KOL keeps the legacy values until its phase. */
+:root:has(.admin-shell) {
+    --hai-color-surface-canvas: var(--hai-role-page);
+    --hai-color-surface-ops: var(--hai-role-page);
+    --hai-color-surface-outer: var(--hai-role-highlight);
+    --hai-color-surface-subtle: var(--hai-role-subtle);
+    --hai-color-surface-selected: var(--hai-role-highlight);
+    --hai-color-segment: var(--hai-role-segment);
+    --hai-color-text-primary: var(--hai-neutral-text);
+    --hai-color-text-secondary: var(--hai-neutral-text-muted);
+    --hai-color-border-subtle: var(--hai-neutral-border);
+    --hai-gradient-backdrop: var(--hai-role-page);
+    --hai-gradient-primary: var(--hai-brand-terracotta);
+    --hai-gradient-primary-hover: var(--hai-color-action-hover);
 }

@@ -43,9 +43,32 @@ function kolMissionProgress(member) {
         el('small', {}, missions.total === 0 ? 'Belum ada assignment' : 'Approved / assignment'));
 }
 
-function memberOperations(member) {
+function resetPasswordCard({ api, signal, member }) {
+    const fields = [
+        inputField('password', 'Password Baru', { type: 'password', minlength: 8, maxlength: 72, autocomplete: 'new-password', help: passwordHint }),
+        inputField('password_confirmation', 'Konfirmasi Password', { type: 'password', maxlength: 72, autocomplete: 'new-password' }),
+    ];
+    bindPasswordValidation(fields[0], fields[1]);
+    const form = mutationForm({ api, path: `/admin/program-members/${member.id}/password-reset`, method: 'POST', signal, fields,
+        label: 'Terapkan Password Baru', notify: null,
+        confirm: () => `Terapkan password baru untuk ${member.user.name}? Sesi aktif member akan diakhiri, dan member login kembali memakai password baru ini.`,
+        body: (values) => {
+            const error = passwordError(values.password, values.password_confirmation);
+            if (error) throw new Error(error);
+            // The backend still wants a reason for the audit log; it's just not a field the admin has to fill in.
+            return { ...values, reason: 'Reset password atas permintaan member.' };
+        },
+        successMessage: 'Password baru diterapkan. Sampaikan password ini ke member secara langsung.',
+        onSuccess: () => { fields[0].input.value = ''; fields[1].input.value = ''; } });
+    return el('section', { class: 'panel kol-profile', 'aria-labelledby': 'kol-reset-password-title' },
+        el('div', { class: 'kol-profile-group' }, el('h3', { id: 'kol-reset-password-title' }, 'Reset Password'),
+            el('p', { class: 'kol-profile-note' }, `Buat password baru untuk member ini jika member lupa password. Admin Operasional yang melakukan reset. Password lama tidak ditampilkan dan tidak dapat dipulihkan.`),
+            form));
+}
+
+function memberOperations(member, { api, signal }) {
     const gender = ({ male: 'Male', female: 'Female' })[member.user.gender] ?? 'Belum diisi';
-    return el('section', { class: 'panel kol-profile', 'aria-labelledby': 'kol-profile-title' },
+    return [el('section', { class: 'panel kol-profile', 'aria-labelledby': 'kol-profile-title' },
         el('header', { class: 'kol-profile-header' }, avatar(member.user.name),
             el('div', {}, el('h2', { id: 'kol-profile-title' }, member.user.name),
                 el('p', {}, member.account_status === 'inactive' ? 'Akun Inactive' : 'Akun Active'))),
@@ -54,7 +77,8 @@ function memberOperations(member) {
                 ['Nama Lengkap', member.user.name], ['Nomor HP', member.user.phone ?? 'Belum ditambahkan'], ['Gender', gender]])),
             el('div', { class: 'kol-profile-group' }, el('h3', {}, 'Akun Sosial Media'),
                 socialAccount('Instagram', 'instagram', member.user.instagram_handle, Object.hasOwn(member.user, 'instagram_handle'), 'instagram.com'),
-                socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com'))));
+                socialAccount('TikTok', 'tiktok', member.user.tiktok_handle, Object.hasOwn(member.user, 'tiktok_handle'), 'tiktok.com')))),
+        resetPasswordCard({ api, signal, member })];
 }
 
 function confirmDeactivate(name) {
@@ -107,7 +131,7 @@ export function adminMembers(context) {
         const listParams = Object.fromEntries([...params].filter(([key]) => key !== 'member' && !key.startsWith('checkin_')));
         if (params.has('member')) {
             const member = result.data[0];
-            return [member ? memberOperations(member) : empty('Detail KOL tidak ditemukan. Kembali ke daftar untuk memilih KOL.')];
+            return [member ? memberOperations(member, { api, signal }) : empty('Detail KOL tidak ditemukan. Kembali ke daftar untuk memilih KOL.')];
         }
         const perPage = result.per_page ?? 15;
         const rows = result.data.map((member, index) => [
@@ -306,24 +330,19 @@ function missionProgress(mission) {
 function adminMissionDetail(context, mission, listParams) {
     const { api, selected, signal, params } = context;
     const evidence = mission.evidence ?? {};
-    return [el('div', { class: 'admin-tools' },
-        hashLink('Edit misi', '/admin/missions', { ...listParams, editor: mission.id })),
+    const end = mission.assignment_end_at ?? mission.deadline_at;
+    return [el('div', { class: 'admin-tools' }, hashLink('Edit misi', '/admin/missions', { ...listParams, editor: mission.id })),
         el('div', { class: 'admin-mission-detail' },
-            section('Informasi Misi', el('h3', {}, mission.title), facts([
-                ['Tipe misi', missionTypeLabels[mission.type] ?? mission.type], ['Status', status(mission.status)],
-                ['Poin', `${number(mission.point_value)} poin`], ['ID publik', mission.id],
+            section('Informasi Misi', el('div', { class: 'mission-detail-head' }, el('h3', {}, mission.title), status(mission.status)), facts([
+                ['Tipe misi', missionTypeLabels[mission.type] ?? mission.type], ['Poin', `${number(mission.point_value)} poin`],
+                ['Publish Date', date(mission.publish_at, selected.timezone, true)], ['Batas Penerimaan', end ? date(end, selected.timezone, true) : 'Tanpa batas'],
+                ['Mission Duration', mission.mission_duration_days == null ? 'Belum tersedia' : `${number(mission.mission_duration_days)} hari sejak assignment`],
             ])),
             section('Brief & Deliverables', el('p', { class: 'mission-brief' }, mission.brief || 'Brief belum tersedia.'),
-                evidence.deliverables?.length ? el('ul', {}, evidence.deliverables.map(item => el('li', {}, item))) : null, facts([
+                evidence.deliverables?.length ? el('ol', { class: 'mission-bullets mission-checklist' }, evidence.deliverables.map(item => el('li', {}, item))) : null, facts([
                 ['Bukti yang dikirim', ({ link: 'Link konten', screenshot: 'Screenshot', both: 'Link dan screenshot', either: 'Link atau screenshot', none: 'Tanpa bukti' })[evidence.mode] ?? 'Belum tersedia'],
             ])),
-            section('Jadwal & Durasi', facts([
-                ['Zona waktu program', selected.timezone], ['Publish Date', date(mission.publish_at, selected.timezone, true)],
-                ['Batas Penerimaan', mission.assignment_end_at ?? mission.deadline_at ? date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone, true) : 'Tanpa batas'],
-                ['Mission Duration', mission.mission_duration_days == null ? 'Belum tersedia' : `${number(mission.mission_duration_days)} hari sejak assignment`],
-            ]), el('p', { class: 'admin-scope' }, 'Deadline pengerjaan mengikuti assignment pribadi pada daftar penerima.')),
-            section('Submission Progress', missionProgress(mission), el('p', { class: 'admin-scope' }, 'Jumlah assignment yang sudah mengirim dibanding seluruh assignment aktual. Revisi tidak menambah jumlah pengirim.')),
-            section('Daftar KOL Penerima dan Status', collection(api, `/admin/missions/${mission.id}/assignments`, assignment => [
+            section('Penerima Misi', missionProgress(mission), collection(api, `/admin/missions/${mission.id}/assignments`, assignment => [
                 assignment.name, status(assignment.status), date(assignment.assigned_at, selected.timezone, true), date(assignment.due_at, selected.timezone, true),
             ], { signal, headers: ['KOL', 'Status', 'Diterima pada', `Deadline pribadi (${selected.timezone})`], page: params.get('assignment_page') ?? 1, pageKey: 'assignment_page' })))];
 }
@@ -395,8 +414,11 @@ export function adminMissions(context) {
                 edit.className = 'button button--secondary mission-icon-action';
                 edit.setAttribute('aria-label', `Edit ${mission.title}`);
                 edit.title = `Edit ${mission.title}`;
-                const title = hashLink(mission.title, '/admin/missions', { ...listParams, mission: mission.id });
-                title.className = 'mission-title-link';
+                const view = hashLink(icon('eye'), '/admin/missions', { ...listParams, mission: mission.id });
+                view.className = 'button button--secondary mission-icon-action';
+                view.setAttribute('aria-label', `Lihat detail ${mission.title}`);
+                view.title = `Lihat detail ${mission.title}`;
+                const title = el('strong', { class: 'mission-title-link' }, mission.title);
                 const remove = button(icon('trash'), async () => {
                     if (remove.disabled || !window.confirm(`Hapus misi “${mission.title}”? Misi diarsipkan dan tidak muncul lagi, sedangkan riwayat submission dan poin tetap tersimpan.`)) return;
                     remove.disabled = true;
@@ -422,7 +444,7 @@ export function adminMissions(context) {
                     el('div', { class: 'kol-period mission-schedule' }, el('span', {}, `Publikasi: ${date(mission.publish_at, selected.timezone)}`),
                         el('small', {}, `${mission.mission_duration_days == null ? 'Durasi -' : `${number(mission.mission_duration_days)} hari`} · ${mission.assignment_end_at ?? mission.deadline_at ? `s.d. ${date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone)}` : 'tanpa batas'}`)),
                     number(mission.point_value), missionProgress(mission), mission.overdue ? el('span', { class: 'status status--error' }, 'Overdue') : status(mission.status),
-                    el('div', { class: 'mission-row-actions' }, edit, remove)];
+                    el('div', { class: 'mission-row-actions' }, view, edit, remove)];
             });
             const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar misi' },
                 el('p', {}, missions.length ? `Halaman ${number(page)} · ${number(missions.length)} misi` : 'Belum ada misi dalam program'));
@@ -817,9 +839,11 @@ export function adminDashboard(context) {
         }, ({ data: chart }, refresh) => {
             refreshTrend = refresh;
             const month = period === 'month';
-            const maximum = Math.max(1, ...chart.checkin_trend.map(day => day.checkins));
-            return [el('p', {}, `Jumlah check-in · ${month ? 30 : 7} hari terakhir · WIB`),
-                el('ol', { class: `checkin-trend${month ? ' checkin-trend--month' : ''}`, 'aria-label': 'Check-in harian program terpilih' }, chart.checkin_trend.map((day, index) => {
+            const days = chart.checkin_trend;
+            const maximum = Math.max(1, ...days.map(day => day.checkins));
+            const average = days.length ? days.reduce((sum, day) => sum + day.checkins, 0) / days.length : 0;
+            return [el('p', {}, `Jumlah check-in · ${month ? 30 : 7} hari terakhir · WIB`, el('strong', { class: 'dashboard-trend-average' }, `rata-rata ${number(Math.round(average * 10) / 10)}/hari`)),
+                el('ol', { class: `checkin-trend${month ? ' checkin-trend--month' : ''}`, 'aria-label': 'Check-in harian program terpilih' }, days.map((day, index) => {
                     const label = `${date(day.date)}: ${number(day.checkins)} check-in`;
                     return el('li', { class: month && index % 7 !== 0 && index !== 29 ? 'trend-tick--quiet' : '', title: label },
                         el('strong', {}, number(day.checkins)),
@@ -832,31 +856,43 @@ export function adminDashboard(context) {
         const trendCard = el('section', { class: 'panel stack' },
             el('div', { class: 'dashboard-trend-heading' }, el('h2', {}, 'Tren check-in harian'), controls),
             trend, hashLink('Buka Reports', '/admin/reports', Object.fromEntries(params)));
+        const daysLeft = dueAt => Math.ceil((Date.parse(dueAt) - Date.parse(data.today)) / 86400000);
+        const urgency = days => days <= 1 ? 'danger' : days <= 3 ? 'warning' : 'neutral';
         return [
         el('div', { class: 'dashboard-heading' },
             el('p', { class: 'admin-scope' }, `${date(data.today, data.timezone)} · ${selected.name} · ${data.timezone}`)),
         el('div',{class:'admin-kpis'},
-            kpi('KOL aktif',data.active_kols,'people','/admin/members',{program:selected.id,kol_status:'active'}),
-            kpi('Submission perlu ditinjau',data.pending_submissions,'missions','/admin/submissions',{program:selected.id}),
-            kpi('Check-in hari ini',data.checkins_today,'calendar','/admin/reports',{program:selected.id,view:'participation'}),
-            kpi('Misi jatuh tempo 7 hari',data.missions_due,'rows','/admin/missions',{program:selected.id})),
+            kpi('Submission perlu ditinjau',data.pending_submissions,'missions','/admin/submissions',{program:selected.id},{tone:'action',active:data.pending_submissions>0}),
+            kpi('Check-in Compliance',data.summary?.checkin_compliance == null ? '—' : `${number(data.summary.checkin_compliance)}%`,'calendar','/admin/reports',{program:selected.id},{tone:'medium'}),
+            kpi('KOL aktif',data.active_kols,'people','/admin/members',{program:selected.id,kol_status:'active'},{tone:'soft'}),
+            kpi('Total Poin',number(data.leaderboard_points_total ?? 0),'wallet','/admin/points',{program:selected.id,view:'leaderboard'},{tone:'dark'})),
         el('div',{class:'dashboard-columns'},
             trendCard,
-            section('Misi jatuh tempo',data.due_missions.length ? data.due_missions.map(mission => el('article',{class:'deadline-row'},
-                el('strong',{},mission.title),
-                el('p',{},`Deadline terdekat: ${date(mission.due_at,data.timezone,true)}`),
-                el('div',{class:'submission-tracker'},
-                    el('span',{},`${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
-                    el('progress',{value:mission.submitted_count,max:mission.recipient_count,'aria-label':`Assignment terkirim untuk ${mission.title}`}))))
+            section('Misi jatuh tempo',data.due_missions.length ? data.due_missions.map(mission => {
+                const left = daysLeft(mission.due_at);
+                return el('article',{class:`deadline-row deadline-row--${urgency(left)}`},
+                    el('div',{class:'deadline-row-head'},el('strong',{},mission.title),
+                        el('span',{class:'deadline-badge'},left < 0 ? 'Lewat tenggat' : left === 0 ? 'Jatuh tempo hari ini' : `${number(left)} hari lagi`)),
+                    el('p',{},`Deadline terdekat: ${date(mission.due_at,data.timezone,true)}`),
+                    el('div',{class:'submission-tracker'},
+                        el('span',{},`${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
+                        el('progress',{value:mission.submitted_count,max:mission.recipient_count,'aria-label':`Assignment terkirim untuk ${mission.title}`})));
+            })
                 : empty('Tidak ada misi jatuh tempo dalam 7 hari.'),hashLink('Lihat semua','/admin/missions',Object.fromEntries(params)))),
-        section('Antrean review terbaru',table(['Misi','Tenggat','Status','Review'],data.review_queue.map(assignment => [assignment.title,date(assignment.due_at,data.timezone,true),status(assignment.status),hashLink('Review bukti','/admin/submissions',{...Object.fromEntries(params),assignment:assignment.id})])),hashLink('Buka antrean','/admin/submissions',Object.fromEntries(params))),
+        (() => {
+            const reviewQueue = section('Antrean review terbaru',
+                table(['No.','Misi','Tenggat','Status','Aksi'],data.review_queue.map((assignment,index) => [number(index + 1),assignment.title,date(assignment.due_at,data.timezone,true),status(assignment.status),
+                    hashLink([icon('eye'),'Review'],'/admin/submissions',{program:selected.id,assignment:assignment.id})])));
+            reviewQueue.classList.add('dashboard-review-queue');
+            return reviewQueue;
+        })()
         ];
     },signal);
 }
 
-function kpi(label,value,glyph,path,params) {
-    const card = hashLink([icon(glyph),el('h2',{},label),el('strong',{class:'metric'},number(value))],path,params);
-    card.className = 'panel admin-kpi';
+function kpi(label,value,glyph,path,params,{tone='neutral',active=true}={}) {
+    const card = hashLink([icon(glyph),el('h2',{},label),el('strong',{class:'metric'},typeof value === 'string' ? value : number(value))],path,params);
+    card.className = `panel admin-kpi admin-kpi--${tone}${active ? '' : ' admin-kpi--calm'}`;
     return card;
 }
 

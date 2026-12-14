@@ -1202,34 +1202,81 @@
         accent-color: var(--hai-color-action-primary);
     }
 
-    .mission-filters {
-        display: flex;
-        gap: 8px;
-        overflow-x: auto;
-        padding-block: 4px;
-        margin-block: -4px;
+    /* Row 1: search. Row 2: status dropdown. Same height, font, radius and border for both. */
+    .mission-tools {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
     }
 
-    .mission-filters .button {
-        flex: none;
-        min-height: 44px;
-        padding: 8px 14px;
-        font-size: 12px;
-        border-radius: 22px;
-        border-color: var(--hai-color-border-subtle);
+    .mission-search {
+        position: relative;
+        min-width: 0;
     }
 
-    .mission-filters .button span {
+    .mission-search > .icon {
+        position: absolute;
+        top: 50%;
+        left: 14px;
+        width: 18px;
+        height: 18px;
         color: var(--hai-color-text-secondary);
+        pointer-events: none;
+        transform: translateY(-50%);
     }
 
-    .mission-filters [aria-current] {
-        background: var(--hai-color-action-primary);
-        color: white;
+    .mission-search > input {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        height: 48px;
+        padding: 0 14px 0 42px;
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: 14px;
+        background: var(--hai-color-surface-card);
+        color: var(--hai-color-text-primary);
+        font: inherit;
+        font-size: 15px;
     }
 
-    .mission-filters [aria-current] span {
-        color: inherit;
+    .mission-search > input:focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 2px;
+    }
+
+    .mission-tools .field {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .mission-tools .select-trigger {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        height: 48px;
+        min-height: 48px;
+        padding: 0 14px;
+        border-color: var(--hai-color-border-subtle);
+        border-radius: 14px;
+    }
+
+    .mission-tools .select-trigger-label {
+        flex: 1 1 0;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 500;
+    }
+
+    /* The invisible native select keeps 16px so iOS does not zoom the page when it opens. */
+    .mission-tools .select-trigger > select {
+        font-size: 16px;
     }
 
     .member-page .mission-card {
@@ -1383,10 +1430,6 @@
 @layer member {
     .member-page--missions:not(.mission-detail-page) > .async-panel {
         margin-top: 12px;
-    }
-
-    .mission-filters {
-        scrollbar-width: none;
     }
 
     .mission-summary progress {
@@ -2234,7 +2277,8 @@
         background: var(--hai-color-surface-selected);
     }
 
-    .ledger-tabs {
+    .ledger-tabs,
+    .reward-tabs {
         grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }
 }
@@ -2426,6 +2470,20 @@
         display: inline-block;
         padding-block: 8px;
         font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    /* A plain sentence, not a button: underline shows only on hover/focus. */
+    .auth-text-link {
+        display: inline-block;
+        padding-block: 8px;
+        font-weight: 600;
+        text-decoration: none;
+    }
+
+    .auth-text-link:hover,
+    .auth-text-link:focus-visible {
         text-decoration: underline;
         text-underline-offset: 3px;
     }
@@ -3105,14 +3163,23 @@
         height: 52px;
         margin-bottom: 4px;
         border-radius: 50%;
-        background: var(--hai-color-action-primary);
-        box-shadow: 0 2px 8px rgb(66 43 35 / 10%);
-        color: var(--hai-color-text-on-primary);
+        background:
+            radial-gradient(circle at 30% 24%, rgb(255 255 255 / 38%) 0, rgb(255 255 255 / 0%) 52%),
+            linear-gradient(145deg, #c4623c 0%, #8a3a20 100%);
+        box-shadow:
+            inset 0 -3px 5px rgb(60 20 8 / 35%),
+            inset 0 1px 1px rgb(255 255 255 / 45%),
+            0 4px 8px rgb(115 49 26 / 30%);
+        color: #fff;
+        transition:
+            transform 120ms ease,
+            box-shadow 120ms ease;
     }
 
     .home-stat-link .icon {
-        width: 24px;
-        height: 24px;
+        width: 26px;
+        height: 26px;
+        filter: drop-shadow(0 1px 1px rgb(60 20 8 / 45%));
     }
 
     .home-stat-link strong {
@@ -3129,12 +3196,29 @@
     }
 
     .home-stat-link:hover .home-shortcut-icon {
-        background: var(--hai-color-action-hover);
+        transform: translateY(-1px);
+        box-shadow:
+            inset 0 -3px 5px rgb(60 20 8 / 35%),
+            inset 0 1px 1px rgb(255 255 255 / 45%),
+            0 6px 10px rgb(115 49 26 / 34%);
     }
 
     .home-stat-link:active .home-shortcut-icon {
-        background: var(--hai-color-action-pressed);
-        color: var(--hai-color-text-on-primary);
+        transform: translateY(2px);
+        box-shadow:
+            inset 0 -1px 3px rgb(60 20 8 / 35%),
+            inset 0 1px 1px rgb(255 255 255 / 30%),
+            0 1px 3px rgb(115 49 26 / 30%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .home-shortcut-icon {
+            transition: none;
+        }
+
+        .home-stat-link:is(:hover, :active) .home-shortcut-icon {
+            transform: none;
+        }
     }
 
     .home-stat-link:focus-visible {
@@ -4175,5 +4259,342 @@
         color: #8a3a20;
         background: rgb(180 83 47 / 12%);
         border: 1px solid rgb(180 83 47 / 25%);
+    }
+}
+
+@layer member {
+    /* Image-led catalog tiles (reference: design/asset/UI rewards). A photo first, a small label, a bold
+       title, the points cost, and nothing else on the grid card itself — the terms move to the detail
+       screen, so the grid stays a clean 2-up shop instead of a wall of small print. */
+    .reward-section-heading {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .reward-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    /* Rewards Preview on Home: a horizontal strip, square crop per the reference (All Rewards stays 4:3). */
+    .reward-preview-row {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .reward-preview-row::-webkit-scrollbar {
+        display: none;
+    }
+
+    .reward-preview-row > .reward-tile {
+        flex: 0 0 150px;
+        scroll-snap-align: start;
+    }
+
+    .reward-preview-row .reward-tile-media {
+        aspect-ratio: 1 / 1;
+    }
+
+    .reward-tile {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: var(--hai-radius-card);
+        background: var(--hai-neutral-white);
+        box-shadow: var(--hai-shadow-card);
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        text-decoration: none;
+        overflow: hidden;
+    }
+
+    a.reward-tile {
+        cursor: pointer;
+    }
+
+    a.reward-tile:focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 3px;
+    }
+
+    a.reward-tile:active {
+        transform: translateY(1px);
+    }
+
+    .reward-tile-media {
+        position: relative;
+        display: block;
+        aspect-ratio: 4 / 3;
+        background: var(--hai-role-subtle);
+    }
+
+    .reward-tile-media > img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .reward-tile-badge {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        border: 1px solid rgb(255 255 255 / 70%);
+        background: rgb(41 36 33 / 18%);
+        color: #fff;
+    }
+
+    .reward-tile-badge .icon {
+        width: 14px;
+        height: 14px;
+    }
+
+    .reward-tile-media > .status {
+        position: absolute;
+        right: 8px;
+        top: 8px;
+    }
+
+    .reward-tile-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 12px;
+        flex: 1;
+    }
+
+    .reward-tile-brand {
+        font-size: 11px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .reward-tile-title {
+        display: -webkit-box;
+        min-height: 36px;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 18px;
+    }
+
+    .reward-tile-points {
+        margin-top: 6px;
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--hai-brand-terracotta);
+    }
+
+    .reward-tile-points b {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .reward-tile-stock,
+    .reward-tile-body > .voucher-code {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .reward-tile-body > .voucher-code {
+        align-self: flex-start;
+    }
+
+    .reward-tile-action {
+        margin-top: 8px;
+        width: 100%;
+        min-height: 40px;
+    }
+
+    /* The detail screen is its own page (reference: "detail rewards dan button redeem"), not a modal:
+       a full-bleed photo, the essentials, three tabs, and one Redeem button at the end. */
+    .reward-detail-back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        justify-self: start;
+        padding: 4px 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        color: var(--hai-neutral-text);
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+    }
+
+    .reward-detail-back-link .icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .reward-detail-back-link:hover,
+    .reward-detail-back-link:focus-visible {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    .reward-detail-media {
+        aspect-ratio: 4 / 3;
+        border-radius: var(--hai-radius-card);
+        overflow: hidden;
+        background: var(--hai-role-subtle);
+    }
+
+    .reward-detail-media > img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .reward-detail-body {
+        display: grid;
+        gap: 8px;
+    }
+
+    .reward-detail-brand {
+        margin: 0;
+        font-size: 12px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .reward-detail-body > h1 {
+        margin: 0;
+        font: var(--hai-font-heading-3);
+    }
+
+    .reward-detail-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .reward-detail-points {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 800;
+        color: var(--hai-brand-terracotta);
+    }
+
+    .reward-detail-points strong {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .reward-detail-stock {
+        margin: 0;
+        font-size: 13px;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    /* Plain underline tabs, per the reference (not the boxed/segmented .tabs pill style used elsewhere). */
+    .reward-detail-tabs {
+        display: flex;
+        gap: 20px;
+        margin-top: 8px;
+        border-bottom: 1px solid var(--hai-neutral-border);
+    }
+
+    .reward-detail-tabs > a {
+        padding: 0 0 10px;
+        background: transparent;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        border-radius: 0;
+        color: var(--hai-neutral-text-muted);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+    }
+
+    .reward-detail-tabs > a[aria-current] {
+        color: var(--hai-neutral-text);
+        border-bottom-color: var(--hai-brand-honey);
+    }
+
+    .reward-detail-tab-body {
+        margin: 0;
+        padding-top: 4px;
+        color: var(--hai-neutral-text-muted);
+        font-size: 13px;
+        line-height: 20px;
+        min-height: 60px;
+    }
+
+    .reward-detail-redeem {
+        width: 100%;
+    }
+
+    /* Riwayat Penukaran stays a plain row list (a log, not a shop); it keeps the older icon-row card. */
+    .reward-list {
+        display: grid;
+        gap: 12px;
+    }
+
+    .reward-item {
+        grid-template-columns: 40px minmax(0, 1fr) auto;
+        align-items: center;
+    }
+
+    .reward-item .reward-meta {
+        margin: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .reward-buy {
+        display: grid;
+        justify-items: end;
+        gap: 8px;
+        text-align: right;
+    }
+
+    .reward-buy strong {
+        color: #8a3a20;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .reward-buy .button {
+        min-height: 40px;
+        padding-inline: 16px;
+    }
+
+    @media (max-width: 520px) {
+        .reward-item {
+            grid-template-columns: 40px minmax(0, 1fr);
+        }
+
+        .reward-buy {
+            grid-column: 1 / -1;
+            grid-template-columns: 1fr auto;
+            align-items: center;
+            justify-items: start;
+            text-align: left;
+        }
     }
 }

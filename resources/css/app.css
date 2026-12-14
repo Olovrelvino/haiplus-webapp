@@ -306,9 +306,27 @@
     }
 
     .field input[type='file'] {
+        display: flex;
+        align-items: center;
         white-space: normal;
         max-width: 100%;
         overflow: hidden;
+    }
+
+    /* A proper file-picker button (not the bare text the field's bordered box otherwise leaves it as). */
+    .field input[type='file']::file-selector-button {
+        margin-right: var(--hai-space-12);
+        padding: var(--hai-space-8) var(--hai-space-12);
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: 999px;
+        background: var(--hai-color-surface-subtle);
+        color: var(--hai-color-text-primary);
+        font: var(--hai-font-button);
+        cursor: pointer;
+    }
+
+    .field input[type='file']::file-selector-button:hover {
+        background: var(--hai-color-surface-selected);
     }
 
     .field :is(input, select, textarea)[aria-invalid] {
@@ -419,6 +437,16 @@
     .status--error {
         color: var(--hai-color-status-error-text);
         background: var(--hai-color-status-error-bg);
+    }
+
+    .status--info {
+        color: var(--hai-role-brand);
+        background: color-mix(in srgb, var(--hai-brand-honey) 35%, var(--hai-neutral-white));
+    }
+
+    .status--muted {
+        color: var(--hai-neutral-text-muted);
+        background: var(--hai-role-highlight);
     }
 
     .success-feedback,
@@ -1116,5 +1144,24 @@
 
     to {
         background-position: -100% 0;
+    }
+}
+
+@layer components {
+    .voucher-code {
+        display: inline-block;
+        max-width: 100%;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: var(--hai-color-surface-subtle);
+        border: 1px dashed var(--hai-color-border-subtle);
+        font:
+            600 0.8125rem/1.25rem ui-monospace,
+            'SFMono-Regular',
+            Menlo,
+            Consolas,
+            monospace;
+        letter-spacing: 0.04em;
+        overflow-wrap: anywhere;
     }
 }

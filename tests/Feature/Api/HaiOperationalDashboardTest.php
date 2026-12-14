@@ -49,6 +49,7 @@ class HaiOperationalDashboardTest extends HaiApiTestCase
         $this->actingAs($this->admin())->getJson($path)->assertOk()
             ->assertJsonPath('data.active_kols', 0)->assertJsonPath('data.pending_submissions', 0)
             ->assertJsonPath('data.checkins_today', 0)->assertJsonPath('data.missions_due', 0)
+            ->assertJsonPath('data.summary.total_points_issued', 0)->assertJsonPath('data.summary.checkin_compliance', fn ($value) => $value === null || is_numeric($value))
             ->assertJsonCount(7, 'data.checkin_trend')->assertJsonCount(0, 'data.review_queue');
         foreach ([$program->id, 'invalid', (string) Str::uuid()] as $id) {
             $this->getJson('/api/admin/programs/'.$id.'/dashboard')->assertNotFound();
@@ -72,6 +73,9 @@ class HaiOperationalDashboardTest extends HaiApiTestCase
         $this->member($program, ['status' => 'suspended']);
         $inactive = $this->member($program);
         $inactive->user->forceFill(['status' => 'inactive'])->save();
+        // missions_due counts only open (to_do/revision) assignments, so one open assignment keeps the mission due.
+        DB::table('mission_assignments')->insert(['program_member_id' => $inactive->id,
+            'mission_id' => $mission->id, 'status' => 'to_do', 'assigned_at' => now(), 'due_at' => $mission->deadline_at]);
         $adminEnrollment = $this->member($program, user: $this->admin());
         DB::table('daily_checkins')->insert(['program_member_id' => $adminEnrollment->id,
             'checkin_date' => $today->toDateString(), 'checked_in_at' => now(), 'source' => 'member']);
@@ -94,7 +98,7 @@ class HaiOperationalDashboardTest extends HaiApiTestCase
             ->assertJsonPath('data.checkin_trend.6.checkins', 26);
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         $this->assertSame(['id', 'title', 'due_at', 'status'], array_keys($response->json('data.review_queue.0')));
-        $this->assertSame(['id', 'title', 'deadline_at', 'point_value'], array_keys($response->json('data.due_missions.0')));
+        $this->assertSame(['id', 'title', 'point_value', 'recipient_count', 'submitted_count', 'due_at'], array_keys($response->json('data.due_missions.0')));
         $this->assertTrue(Str::isUuid($response->json('data.review_queue.0.id')));
         $response->assertDontSee('initial_weight_kg')->assertDontSee('initial_height_cm')
             ->assertDontSee('email')->assertDontSee('phone')->assertDontSee('user_id')->assertDontSee('program_member_id');
