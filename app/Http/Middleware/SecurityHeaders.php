@@ -17,7 +17,7 @@ class SecurityHeaders
     {
         $csp = "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'";
         if (config('app.env') === 'production') {
-            $csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; ".$csp;
+            $csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; ".$csp;
             if ($request->isSecure()) {
                 $response->headers->set('Strict-Transport-Security', 'max-age=31536000');
             }
