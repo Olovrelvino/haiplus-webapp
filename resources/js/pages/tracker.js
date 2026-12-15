@@ -162,20 +162,25 @@ function photoForm(context) {
         try {
             if (!['image/png', 'image/jpeg'].includes(file.type) || !/\.(png|jpe?g)$/i.test(file.name)) throw new Error('Pilih foto PNG, JPG, atau JPEG.');
             if (file.size > 5 * 1024 * 1024) throw new Error('Ukuran foto maksimal 5 MB.');
-            if (typeof createImageBitmap !== 'function' || typeof DataTransfer !== 'function') throw new Error('Browser belum mendukung konversi foto. Gunakan browser terbaru.');
-            try { bitmap = await createImageBitmap(file); }
-            catch { throw new Error('Foto tidak dapat dibaca. Pilih file PNG, JPG, atau JPEG lain.'); }
-            canvas.width = bitmap.width; canvas.height = bitmap.height;
-            const drawing = canvas.getContext('2d');
-            if (!drawing) throw new Error('Browser belum dapat mengonversi foto. Gunakan browser terbaru.');
-            drawing.drawImage(bitmap, 0, 0);
-            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.85));
-            if (!blob || blob.type !== 'image/webp') throw new Error('Konversi WebP belum didukung browser ini. Gunakan browser terbaru.');
-            if (blob.size > 5 * 1024 * 1024) throw new Error('Hasil konversi melebihi 5 MB. Pilih foto yang lebih kecil.');
-            if (signal.aborted || current !== version) return;
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.webp`, { type: 'image/webp' }));
-            photo.input.files = transfer.files;
+            // Server already accepts the original PNG/JPEG (HAI_PROGRESS_PHOTO_MIME_TYPES), so when
+            // this browser can't encode WebP (older Safari/WebKit), upload the original file instead
+            // of blocking the submission.
+            if (typeof createImageBitmap === 'function' && typeof DataTransfer === 'function') {
+                try { bitmap = await createImageBitmap(file); }
+                catch { throw new Error('Foto tidak dapat dibaca. Pilih file PNG, JPG, atau JPEG lain.'); }
+                canvas.width = bitmap.width; canvas.height = bitmap.height;
+                const drawing = canvas.getContext('2d');
+                if (drawing) {
+                    drawing.drawImage(bitmap, 0, 0);
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.85));
+                    if (blob && blob.type === 'image/webp' && blob.size <= 5 * 1024 * 1024) {
+                        if (signal.aborted || current !== version) return;
+                        const transfer = new DataTransfer();
+                        transfer.items.add(new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.webp`, { type: 'image/webp' }));
+                        photo.input.files = transfer.files;
+                    }
+                }
+            }
             photo.input.setCustomValidity('');
         } catch (error) {
             if (signal.aborted || current !== version) return;
