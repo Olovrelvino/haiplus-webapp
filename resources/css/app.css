@@ -930,6 +930,13 @@
         border-color: var(--hai-color-status-error-text);
     }
 
+    /* iOS Safari renders the native date widget at its own intrinsic width,
+       ignoring box-sizing/100% width, and lets it overflow the field. */
+    .field input[type='date'] {
+        min-width: 0;
+        max-width: 100%;
+    }
+
     .field-error {
         color: var(--hai-color-status-error-text);
     }
