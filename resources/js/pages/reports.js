@@ -169,10 +169,7 @@ export function reportAnalytics({ api, selected, signal, params }) {
         ...(missionSorts.some(([key]) => key === params.get('mission_sort')) ? { mission_sort: params.get('mission_sort') } : {}),
         ...(missionPage > 1 ? { mission_page: String(missionPage) } : {}) });
     const base = `/admin/programs/${selected.id}/participation`;
-    // One global period for every card below.
-    const period = inputField('range', 'Periode analytics', { value: active, required: false, leadingIcon: 'calendar',
-        options: active === '14' ? [['14', '14 hari terakhir'], ...periodOptions] : periodOptions });
-    period.node.querySelector('label').classList.add('sr-only');
+    const activeOptions = active === '14' ? [['14', '14 hari terakhir'], ...periodOptions] : periodOptions;
     const from = inputField('from', 'Dari tanggal', { type: 'date', value: params.get('from') ?? shiftDay(today, -6), max: today });
     const to = inputField('to', 'Sampai tanggal', { type: 'date', value: params.get('to') ?? today, max: today });
     const validateRange = () => {
@@ -181,12 +178,7 @@ export function reportAnalytics({ api, selected, signal, params }) {
     };
     from.input.addEventListener('input', validateRange);
     to.input.addEventListener('input', validateRange);
-    const apply = el('button', { type: 'submit', class: 'button button--secondary' }, 'Terapkan');
-    const sync = () => {
-        const custom = period.input.value === 'custom';
-        for (const field of [from, to]) { field.node.hidden = !custom; field.input.disabled = !custom; }
-        apply.hidden = !custom;
-    };
+    validateRange();
     const go = key => {
         const next = new URLSearchParams(params);
         next.delete('from');
@@ -202,20 +194,35 @@ export function reportAnalytics({ api, selected, signal, params }) {
         }
         navigate(`/admin/reports?${next}`);
     };
-    // Presets apply on change; a custom range waits for its dates and the Terapkan button.
-    period.input.addEventListener('change', () => { sync(); if (period.input.value !== 'custom') go(period.input.value); });
-    sync();
-    validateRange();
+    // One combined trigger + popover: presets apply immediately (the SPA re-render closes the
+    // <details> as a side effect), a custom range reveals the dates + Terapkan in place instead.
+    const triggerLabel = el('span', { class: 'select-trigger-label' },
+        active === 'custom' ? `${date(from.input.value)} – ${date(to.input.value)}` : activeOptions.find(([key]) => key === active)?.[1] ?? '7 hari terakhir');
+    const trigger = el('summary', { class: 'reports-range-trigger select-trigger' }, icon('calendar'), triggerLabel, el('span', { class: 'select-trigger-chevron' }));
+    const customPanel = el('div', { class: 'reports-range-custom', hidden: active !== 'custom' }, from.node, to.node,
+        el('button', { type: 'submit', class: 'button button--secondary' }, 'Terapkan'));
+    const options = el('div', { class: 'reports-range-options', role: 'radiogroup', 'aria-label': 'Periode analytics' },
+        activeOptions.map(([key, label]) => {
+            const option = el('button', { type: 'button', class: 'reports-range-option', role: 'radio', 'aria-checked': String(key === active) },
+                key === active ? icon('check') : el('span', { class: 'reports-range-option-spacer' }), el('span', {}, label));
+            option.addEventListener('click', () => {
+                if (key === 'custom') {
+                    customPanel.hidden = false;
+                    options.querySelectorAll('[role="radio"]').forEach(radio => radio.setAttribute('aria-checked', String(radio === option)));
+                    return;
+                }
+                go(key);
+            });
+            return option;
+        }));
+    const picker = el('details', { class: 'reports-range-picker' }, trigger, el('div', { class: 'reports-range-popover' }, options, customPanel));
     const exportControl = downloadButton(api, [icon('file-download'), 'Export CSV'], `/api${base}/export?only=analytics&${filters}`, 'hai-analytics-programs.csv', signal);
     exportControl.classList.add('reports-export');
-    // Grouped so the period filter and Export CSV always stay side by side, period on the left, even if the
-    // row wraps elsewhere (the custom date fields, for instance, drop to their own line first).
-    const periodGroup = el('div', { class: 'reports-period-group' }, period.node, exportControl);
     const form = el('form', { class: 'reports-period', onSubmit: event => {
         event.preventDefault();
         if (!form.reportValidity()) return;
-        go(period.input.value);
-    } }, periodGroup, from.node, to.node, apply);
+        go('custom');
+    } }, picker, exportControl);
     const scope = el('p', { class: 'reports-range' });
     const toolbar = el('div', { class: 'reports-toolbar' },
         el('div', { class: 'reports-toolbar-text' }, el('h2', {}, 'Analytic Programs'),
@@ -330,7 +337,7 @@ export function reportAnalytics({ api, selected, signal, params }) {
             kpi('Total Member', number(members), 'terdaftar di program'),
             kpi('Assignment Misi', number(summary.total_assignments), 'diberikan pada periode ini'),
             kpi('Penyelesaian Misi', summary.mission_completion_rate == null ? '—' : `${number(summary.mission_completion_rate)}%`, `${number(summary.approved_assignments)} dari ${number(summary.total_assignments)} disetujui`),
-            kpi('Poin Diterbitkan', number(summary.total_points_issued), 'total skor leaderboard, sama seperti Total Poin di Dashboard'));
+            kpi('Total Poin', number(summary.total_points_issued), 'Poin positif yang masuk pada periode ini'));
         const trendCard = card('Track Check-in Harian', null, `Jumlah KOL yang check-in per hari, dibanding ${number(days.length)} hari sebelumnya.`,
             el('div', { class: 'report-kpis' },
                 el('div', { class: 'report-kpi' }, el('span', {}, 'Check-in valid'), el('strong', {}, number(summary.valid_checkins)), badge),

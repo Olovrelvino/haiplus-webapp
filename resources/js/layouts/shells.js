@@ -4,21 +4,33 @@ import { notificationBell } from '../pages/notifications.js';
 import { adminBackNavigation } from '../components/admin-back.js';
 
 export function authLayout(content) {
-    return el('div', { class: 'member-shell auth-shell' }, content, el('footer', { class: 'auth-footer' }, 'HAI+ · Start Friday Asia'));
+    return el('div', { class: 'member-shell auth-shell' }, content);
 }
 
-function navigation(routes, current, className, params) {
+function submissionBadge(api, signal) {
+    const badge = el('span', { class: 'admin-nav-badge', hidden: true });
+    api.request('/admin/mission-submissions/pending-count', { signal }).then(({ data }) => {
+        if (signal?.aborted || !data.pending) return;
+        badge.textContent = data.pending > 99 ? '99+' : String(data.pending);
+        badge.hidden = false;
+    }).catch(() => {});
+    return badge;
+}
+
+function navigation(routes, current, className, params, { api, signal } = {}) {
     return el('nav', { class: className, 'aria-label': routes === memberRoutes ? 'Navigasi Member' : 'Navigasi Operational Admin' },
         routes.map((item) => {
             const query = new URLSearchParams([...params].filter(([key]) => ['membership', 'program', 'program_page'].includes(key)));
             if (item.view) query.set('view', item.view);
             const active = (item.path === current || current.startsWith(`${item.path}/`)) && (item.path !== '/admin/points' || (item.view === 'rewards') === (params.get('view') === 'rewards'));
-            return el('a', { href: `${item.path}${query.size ? `?${query}` : ''}`, 'aria-current': active ? 'page' : null }, icon(item.icon), el('span', {}, item.title));
+            const link = el('a', { href: `${item.path}${query.size ? `?${query}` : ''}`, 'aria-current': active ? 'page' : null }, icon(item.icon), el('span', {}, item.title));
+            if (item.path === '/admin/submissions' && api) link.append(submissionBadge(api, signal));
+            return link;
         }),
     );
 }
 
-export function roleLayout({ user, route, content, onLogout, notifications, signal, params = new URLSearchParams() }) {
+export function roleLayout({ user, route, content, onLogout, notifications, signal, params = new URLSearchParams(), api }) {
     const logout = button('Keluar', onLogout, 'secondary');
     const main = el('main', { id: 'main-content', tabindex: '-1', class: 'page-content' }, el('h1', {}, route.title), content);
     if (user.role === 'member') {
@@ -63,7 +75,7 @@ export function roleLayout({ user, route, content, onLogout, notifications, sign
             route.path === '/member/leaderboard' ? '/member/rewards' : route.path, 'member-nav', params));
     }
 
-    const nav = navigation(adminRoutes, route.path, 'admin-nav', params);
+    const nav = navigation(adminRoutes, route.path, 'admin-nav', params, { api, signal });
     const menu = el('details', { class: 'admin-menu', id: 'admin-menu', open: matchMedia('(min-width: 1280px)').matches }, el('summary', {}, 'Menu operasional'), nav);
     menu.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !matchMedia('(min-width: 1280px)').matches) {

@@ -589,10 +589,35 @@ class HaiMissionCoverageTest extends HaiApiTestCase
         $this->actingAs($this->admin());
 
         $this->getJson($route)->assertOk()->assertJsonCount(2, 'data')->assertJsonMissing(['id' => $expired->public_id])
-            ->assertJsonPath('counts', ['draft' => 1, 'published' => 1, 'overdue' => 1]);
+            ->assertJsonPath('counts', ['draft' => 1, 'published' => 1, 'paused' => 0, 'overdue' => 1]);
         $this->getJson("$route&status=overdue")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $expired->public_id);
         $this->getJson("$route&status=published")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $live->public_id);
         $this->getJson("$route&mission={$expired->public_id}")->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_admin_can_deactivate_and_reactivate_a_published_mission_without_losing_history(): void
+    {
+        $member = $this->member($this->program(['status' => 'active']));
+        $this->consent($member, 'program_terms');
+        $mission = $this->mission($member->program, attributes: ['deadline_at' => now()->addWeek()]);
+        $assignment = $this->assignment($member, $mission, due: now()->addDay()->toDateTimeString());
+        $this->actingAs($this->admin());
+
+        $this->postJson("/api/admin/missions/{$mission->public_id}/activation", ['action' => 'resume'])->assertConflict();
+        $this->postJson("/api/admin/missions/{$mission->public_id}/activation", ['action' => 'pause'])->assertNoContent();
+        $this->assertDatabaseHas('missions', ['id' => $mission->id, 'status' => 'paused']);
+        $this->assertDatabaseHas('mission_assignments', ['id' => $assignment->id, 'status' => 'to_do']);
+
+        $this->actingAs($member->user);
+        $this->postJson($this->memberAssignments($member)."/{$assignment->public_id}/submissions")->assertConflict();
+
+        $this->actingAs($this->admin());
+        $this->postJson("/api/admin/missions/{$mission->public_id}/activation", ['action' => 'pause'])->assertConflict();
+        $this->postJson("/api/admin/missions/{$mission->public_id}/activation", ['action' => 'resume'])->assertNoContent();
+        $this->assertDatabaseHas('missions', ['id' => $mission->id, 'status' => 'published']);
+
+        $this->actingAs($member->user);
+        $this->postJson($this->memberAssignments($member)."/{$assignment->public_id}/submissions")->assertCreated();
     }
 
     public function test_admin_toggles_kol_account_status_and_inactive_accounts_cannot_authenticate(): void

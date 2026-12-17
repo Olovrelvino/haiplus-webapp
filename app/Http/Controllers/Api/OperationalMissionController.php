@@ -32,7 +32,7 @@ class OperationalMissionController extends Controller
     {
         $filters = $request->validate([
             'program_id' => ['bail', 'sometimes', 'string', PublicId::RULE, 'exists:programs,public_id'],
-            'status' => ['sometimes', 'in:draft,published,overdue'],
+            'status' => ['sometimes', 'in:draft,published,paused,overdue'],
             'mission' => ['sometimes', 'uuid'],
             'q' => ['sometimes', 'nullable', 'string', 'max:255'],
             'sort' => ['sometimes', 'in:title,deadline_at,publish_at'],
@@ -46,13 +46,16 @@ class OperationalMissionController extends Controller
         $overdue = self::OVERDUE_SQL;
         $summary = $this->missionBase($filters)->selectRaw("COALESCE(SUM(CASE WHEN missions.status = 'draft' THEN 1 ELSE 0 END), 0) as draft,
             COALESCE(SUM(CASE WHEN missions.status = 'published' AND NOT ($overdue) THEN 1 ELSE 0 END), 0) as published,
+            COALESCE(SUM(CASE WHEN missions.status = 'paused' THEN 1 ELSE 0 END), 0) as paused,
             COALESCE(SUM(CASE WHEN $overdue THEN 1 ELSE 0 END), 0) as overdue", [$now, $now, $now, $now])->first();
         $status = $filters['status'] ?? null;
         $query->when($filters['mission'] ?? null, fn (Builder $q, $id) => $q->where('missions.public_id', $id))
             ->when($status === 'draft', fn (Builder $q) => $q->where('missions.status', 'draft'))
             ->when($status === 'published', fn (Builder $q) => $q->where('missions.status', 'published')->whereRaw("NOT ($overdue)", [$now, $now]))
+            ->when($status === 'paused', fn (Builder $q) => $q->where('missions.status', 'paused'))
             ->when($status === 'overdue', fn (Builder $q) => $q->whereRaw($overdue, [$now, $now]))
             ->when($status === null && ! isset($filters['mission']), fn (Builder $q) => $q->where(fn (Builder $inner) => $inner->where('missions.status', 'draft')
+                ->orWhere('missions.status', 'paused')
                 ->orWhere(fn (Builder $live) => $live->where('missions.status', 'published')->whereRaw("NOT ($overdue)", [$now, $now]))));
         $direction = $filters['direction'] ?? 'desc';
         if (isset($filters['sort'])) {
@@ -62,7 +65,8 @@ class OperationalMissionController extends Controller
             ->through(fn (object $mission) => $this->missionData($mission));
 
         return response()->json($missions->toArray() + ['counts' => [
-            'draft' => (int) $summary->draft, 'published' => (int) $summary->published, 'overdue' => (int) $summary->overdue]],
+            'draft' => (int) $summary->draft, 'published' => (int) $summary->published,
+            'paused' => (int) $summary->paused, 'overdue' => (int) $summary->overdue]],
             200, ['Cache-Control' => 'no-store']);
     }
 
@@ -146,6 +150,35 @@ class OperationalMissionController extends Controller
             DB::table('missions')->where('id', $record->id)->update(['status' => 'archived', 'updated_at' => now()]);
             AuditLog::record($request->user()->id, 'mission.archived', 'mission', $record->id,
                 'Operational mission deletion (archived).', ['status' => $record->status, 'title' => $record->title], ['status' => 'archived']);
+        }, 3);
+
+        return response()->noContent();
+    }
+
+    /**
+     * A reversible pause: unlike destroy(), this keeps the mission published-equivalent so it can
+     * resume later. Pausing blocks new submissions (MissionSubmissionController) without touching
+     * existing assignments, submissions, or point credits.
+     */
+    public function activation(Request $request, string $mission): Response
+    {
+        $data = $request->validate(['action' => ['required', 'in:pause,resume']]);
+        DB::transaction(function () use ($request, $mission, $data): void {
+            $record = DB::table('missions')->where('public_id', $mission)->lockForUpdate()->first();
+            abort_if($record === null, 404);
+            abort_if($data['action'] === 'pause' && $record->status !== 'published', 409, 'Only a published mission can be deactivated.');
+            abort_if($data['action'] === 'resume' && $record->status !== 'paused', 409, 'This mission is not deactivated.');
+            $target = $data['action'] === 'pause' ? 'paused' : 'published';
+            if ($data['action'] === 'resume') {
+                abort_if(DB::table('programs')->where('id', $record->program_id)->where('status', 'active')->doesntExist(), 409);
+            }
+            DB::table('missions')->where('id', $record->id)->update(['status' => $target, 'updated_at' => now()]);
+            if ($target === 'published') {
+                AutomaticMissionAssignment::forMission(DB::table('missions')->where('id', $record->id)->first(), $request->user()->id);
+            }
+            AuditLog::record($request->user()->id, 'mission.'.$data['action'].'d', 'mission', $record->id,
+                $data['action'] === 'pause' ? 'Mission deactivated by admin.' : 'Mission reactivated by admin.',
+                ['status' => $record->status], ['status' => $target]);
         }, 3);
 
         return response()->noContent();

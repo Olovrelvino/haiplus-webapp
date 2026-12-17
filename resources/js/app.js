@@ -139,6 +139,7 @@ function render({ background = false } = {}) {
                 params: page.params,
                 notifications, signal: pageController.signal,
                 onLogout: endSession,
+                api,
             });
             break;
         default:

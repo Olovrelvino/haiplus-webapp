@@ -57,6 +57,8 @@ export function mutationForm({ api, path, method = 'POST', fields = [], label = 
             if (wireMethod !== method) data.append('_method', method);
             Object.entries(payload).forEach(([name, value]) => {
                 if (Array.isArray(value)) value.forEach(file => data.append(`${name}[]`, file));
+                // FormData stringifies a boolean to "true"/"false", which Laravel's `boolean` rule rejects.
+                else if (typeof value === 'boolean') data.append(name, value ? '1' : '0');
                 else if (value !== undefined && value !== null && value !== '') data.append(name, value);
             });
             payload = data;

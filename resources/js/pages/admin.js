@@ -81,18 +81,20 @@ function memberOperations(member, { api, signal }) {
         resetPasswordCard({ api, signal, member })];
 }
 
-function confirmDeactivate(name) {
+function confirmAction(title, message, confirmLabel, tone = 'primary') {
     return new Promise((resolve) => {
-        const dialog = el('dialog', { class: 'auth-dialog kol-confirm-dialog', 'aria-labelledby': 'kol-confirm-title' });
+        const dialog = el('dialog', { class: 'auth-dialog kol-confirm-dialog', 'aria-labelledby': 'confirm-dialog-title' });
         const done = (value) => { dialog.close(); dialog.remove(); resolve(value); };
-        dialog.append(el('h2', { id: 'kol-confirm-title' }, 'Nonaktifkan akun?'),
-            el('p', {}, `Apakah Anda yakin ingin menonaktifkan akun ${name}? KOL tidak dapat login dan tidak dihitung sebagai member aktif. Data, submission, dan poin tetap tersimpan.`),
-            el('div', { class: 'state-actions' }, button('Batal', () => done(false), 'secondary'), button('Ya, Nonaktifkan', () => done(true), 'primary')));
+        dialog.append(el('h2', { id: 'confirm-dialog-title' }, title), el('p', {}, message),
+            el('div', { class: 'state-actions' }, button('Batal', () => done(false), 'secondary'), button(confirmLabel, () => done(true), tone)));
         dialog.addEventListener('cancel', (event) => { event.preventDefault(); done(false); });
         document.body.append(dialog);
         dialog.showModal();
     });
 }
+
+const confirmDeactivate = (name) => confirmAction('Nonaktifkan akun?',
+    `Apakah Anda yakin ingin menonaktifkan akun ${name}? KOL tidak dapat login dan tidak dihitung sebagai member aktif. Data, submission, dan poin tetap tersimpan.`, 'Ya, Nonaktifkan');
 
 function accountToggle(api, member, signal, refresh) {
     if (member.account_status === 'pending') return el('span', { class: 'status status--pending' }, 'Pending');
@@ -347,6 +349,43 @@ function adminMissionDetail(context, mission, listParams) {
             ], { signal, headers: ['KOL', 'Status', 'Diterima pada', `Deadline pribadi (${selected.timezone})`], page: params.get('assignment_page') ?? 1, pageKey: 'assignment_page' })))];
 }
 
+let closeOpenMissionMenu = null;
+
+function missionActionsMenu(missionTitle, items) {
+    if (!items.length) return null;
+    const onOutside = (event) => { if (!wrap.contains(event.target)) close(); };
+    const onKey = (event) => { if (event.key === 'Escape') { close(); trigger.focus(); } };
+    const onScroll = () => close();
+    const close = () => {
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('click', onOutside, true);
+        document.removeEventListener('keydown', onKey);
+        document.removeEventListener('scroll', onScroll, true);
+        if (closeOpenMissionMenu === close) closeOpenMissionMenu = null;
+    };
+    const trigger = el('button', { type: 'button', class: 'button button--secondary mission-icon-action mission-more-trigger',
+        'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': `Aksi lainnya untuk ${missionTitle}`, title: 'Aksi lainnya',
+        onClick: () => {
+            const opening = menu.hidden;
+            closeOpenMissionMenu?.();
+            if (!opening) return;
+            const rect = trigger.getBoundingClientRect();
+            menu.style.top = `${rect.bottom + 6}px`;
+            menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+            menu.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            document.addEventListener('click', onOutside, true);
+            document.addEventListener('keydown', onKey);
+            document.addEventListener('scroll', onScroll, true);
+            closeOpenMissionMenu = close;
+        } }, icon('more-vertical'));
+    const menu = el('div', { class: 'mission-more-menu', role: 'menu', hidden: true }, items);
+    menu.addEventListener('click', () => close());
+    const wrap = el('div', { class: 'mission-more-wrap' }, trigger, menu);
+    return wrap;
+}
+
 function missionFilters(params, counts) {
     const go = (changes) => {
         const next = new URLSearchParams(location.search);
@@ -361,9 +400,9 @@ function missionFilters(params, counts) {
         clearTimeout(timer);
         timer = setTimeout(() => go({ mission_query: query.input.value.trim() }), 400);
     });
-    const state = ['draft', 'published', 'overdue'].includes(params.get('mission_status')) ? params.get('mission_status') : '';
+    const state = ['draft', 'published', 'paused', 'overdue'].includes(params.get('mission_status')) ? params.get('mission_status') : '';
     const chips = el('div', { class: 'kol-status-chips', role: 'group', 'aria-label': 'Tab status misi' },
-        [['', 'Semua', null], ['draft', 'Draft', counts?.draft], ['published', 'Published', counts?.published], ['overdue', 'Overdue', counts?.overdue]].map(([value, label, total]) => {
+        [['', 'Semua', null], ['draft', 'Draft', counts?.draft], ['published', 'Published', counts?.published], ['paused', 'Nonaktif', counts?.paused], ['overdue', 'Overdue', counts?.overdue]].map(([value, label, total]) => {
             const chip = button(total == null ? label : `${label} (${number(total)})`, () => go({ mission_status: value }), 'secondary');
             chip.setAttribute('aria-pressed', String(value === state));
             return chip;
@@ -383,7 +422,7 @@ export function adminMissions(context) {
     const listParams = { program: selected.id, page: params.get('page'), mission_query: params.get('mission_query'), mission_status: params.get('mission_status'), sort: params.get('sort'), direction: params.get('direction') };
     const listQuery = () => new URLSearchParams({ program_id: selected.id, page: params.get('page') ?? 1,
         ...(params.get('mission_query') ? { q: params.get('mission_query') } : {}),
-        ...(['draft', 'published', 'overdue'].includes(params.get('mission_status')) ? { status: params.get('mission_status') } : {}),
+        ...(['draft', 'published', 'paused', 'overdue'].includes(params.get('mission_status')) ? { status: params.get('mission_status') } : {}),
         ...(['title', 'deadline_at', 'publish_at'].includes(params.get('sort')) ? { sort: params.get('sort'), direction: params.get('direction') === 'asc' ? 'asc' : 'desc' } : {}) });
     const editor = (mission, refresh) => remotePanel(() => api.request('/admin/point-rules?active=1', { signal }), result => {
         const { form, submit, draft } = missionForm(context, mission, mission ? refresh : () => navigate(`/admin/missions?program=${selected.id}`), result.data);
@@ -410,17 +449,36 @@ export function adminMissions(context) {
             const missions = result.data;
             const page = Number(params.get('page') ?? 1);
             const rows = missions.map((mission, index) => {
-                const edit = hashLink(icon('pencil'), '/admin/missions', { ...listParams, editor: mission.id });
-                edit.className = 'button button--secondary mission-icon-action';
-                edit.setAttribute('aria-label', `Edit ${mission.title}`);
-                edit.title = `Edit ${mission.title}`;
                 const view = hashLink(icon('eye'), '/admin/missions', { ...listParams, mission: mission.id });
                 view.className = 'button button--secondary mission-icon-action';
                 view.setAttribute('aria-label', `Lihat detail ${mission.title}`);
                 view.title = `Lihat detail ${mission.title}`;
                 const title = el('strong', { class: 'mission-title-link' }, mission.title);
-                const remove = button(icon('trash'), async () => {
-                    if (remove.disabled || !window.confirm(`Hapus misi “${mission.title}”? Misi diarsipkan dan tidak muncul lagi, sedangkan riwayat submission dan poin tetap tersimpan.`)) return;
+                const edit = hashLink([icon('pencil'), el('span', {}, 'Edit misi')], '/admin/missions', { ...listParams, editor: mission.id });
+                edit.className = 'mission-more-item';
+                const canToggle = mission.status === 'published' || mission.status === 'paused';
+                const activation = canToggle ? el('button', { type: 'button', class: 'mission-more-item', onClick: async () => {
+                    const action = mission.status === 'paused' ? 'resume' : 'pause';
+                    if (activation.disabled) return;
+                    if (action === 'pause' && !await confirmAction('Nonaktifkan misi?',
+                        `Nonaktifkan misi "${mission.title}"? KOL yang sedang mengerjakan tidak bisa mengirim submission sampai diaktifkan kembali. Riwayat dan poin yang sudah ada tetap tersimpan.`,
+                        'Ya, Nonaktifkan')) return;
+                    activation.disabled = true;
+                    try {
+                        await api.request(`/admin/missions/${mission.id}/activation`, { method: 'POST', signal, body: { action } });
+                        if (signal?.aborted) return;
+                        showToast(action === 'pause' ? 'Misi dinonaktifkan.' : 'Misi diaktifkan kembali.');
+                        await refresh();
+                    } catch (error) {
+                        if (signal?.aborted) return;
+                        showToast(error.message, 'error');
+                        activation.disabled = false;
+                    }
+                } }, icon(mission.status === 'paused' ? 'check' : 'close'), el('span', {}, mission.status === 'paused' ? 'Aktifkan misi' : 'Nonaktifkan misi')) : null;
+                const canDelete = mission.status === 'draft' || mission.status === 'paused';
+                const remove = canDelete ? el('button', { type: 'button', class: 'mission-more-item mission-more-item--danger', onClick: async () => {
+                    if (remove.disabled) return;
+                    if (!await confirmAction('Hapus misi?', `Hapus misi "${mission.title}"? Misi diarsipkan dan tidak muncul lagi, sedangkan riwayat submission dan poin tetap tersimpan.`, 'Ya, Hapus', 'danger')) return;
                     remove.disabled = true;
                     try {
                         await api.request(`/admin/missions/${mission.id}`, { method: 'DELETE', signal });
@@ -434,17 +492,14 @@ export function adminMissions(context) {
                         showToast(error.committed ? 'Perubahan telah diproses. Muat ulang daftar sebelum mencoba kembali.' : error.message, 'error');
                         remove.disabled = !!error.committed;
                     }
-                }, 'secondary');
-                remove.classList.add('mission-icon-action');
-                remove.setAttribute('aria-label', `Hapus ${mission.title}`);
-                remove.title = `Hapus ${mission.title}`;
+                } }, icon('trash'), el('span', {}, 'Hapus misi')) : null;
                 return [number((result.from ?? ((page - 1) * (result.per_page ?? 15) + 1)) + index),
                     title,
                     missionTypeLabels[mission.type] ?? mission.type,
                     el('div', { class: 'kol-period mission-schedule' }, el('span', {}, `Publikasi: ${date(mission.publish_at, selected.timezone)}`),
                         el('small', {}, `${mission.mission_duration_days == null ? 'Durasi -' : `${number(mission.mission_duration_days)} hari`} · ${mission.assignment_end_at ?? mission.deadline_at ? `s.d. ${date(mission.assignment_end_at ?? mission.deadline_at, selected.timezone)}` : 'tanpa batas'}`)),
                     number(mission.point_value), missionProgress(mission), mission.overdue ? el('span', { class: 'status status--error' }, 'Overdue') : status(mission.status),
-                    el('div', { class: 'mission-row-actions' }, view, edit, remove)];
+                    el('div', { class: 'mission-row-actions' }, view, missionActionsMenu(mission.title, [edit, activation, remove].filter(Boolean)))];
             });
             const paging = el('nav', { class: 'kol-pagination', 'aria-label': 'Halaman daftar misi' },
                 el('p', {}, missions.length ? `Halaman ${number(page)} · ${number(missions.length)} misi` : 'Belum ada misi dalam program'));
@@ -853,9 +908,11 @@ export function adminDashboard(context) {
                 }))];
         }, signal);
         trend.classList.add('dashboard-trend-body');
+        const reportsLink = hashLink([el('span', {}, 'Buka Reports'), icon('arrow-right')], '/admin/reports', Object.fromEntries(params));
+        reportsLink.className = 'dashboard-link';
         const trendCard = el('section', { class: 'panel stack' },
             el('div', { class: 'dashboard-trend-heading' }, el('h2', {}, 'Tren check-in harian'), controls),
-            trend, hashLink('Buka Reports', '/admin/reports', Object.fromEntries(params)));
+            trend, reportsLink);
         const daysLeft = dueAt => Math.ceil((Date.parse(dueAt) - Date.parse(data.today)) / 86400000);
         const urgency = days => days <= 1 ? 'danger' : days <= 3 ? 'warning' : 'neutral';
         return [
@@ -868,17 +925,21 @@ export function adminDashboard(context) {
             kpi('Total Poin',number(data.leaderboard_points_total ?? 0),'wallet','/admin/points',{program:selected.id,view:'leaderboard'},{tone:'dark'})),
         el('div',{class:'dashboard-columns'},
             trendCard,
-            section('Misi jatuh tempo',data.due_missions.length ? data.due_missions.map(mission => {
-                const left = daysLeft(mission.due_at);
-                return el('article',{class:`deadline-row deadline-row--${urgency(left)}`},
-                    el('div',{class:'deadline-row-head'},el('strong',{},mission.title),
-                        el('span',{class:'deadline-badge'},left < 0 ? 'Lewat tenggat' : left === 0 ? 'Jatuh tempo hari ini' : `${number(left)} hari lagi`)),
-                    el('p',{},`Deadline terdekat: ${date(mission.due_at,data.timezone,true)}`),
-                    el('div',{class:'submission-tracker'},
-                        el('span',{},`${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
-                        el('progress',{value:mission.submitted_count,max:mission.recipient_count,'aria-label':`Assignment terkirim untuk ${mission.title}`})));
-            })
-                : empty('Tidak ada misi jatuh tempo dalam 7 hari.'),hashLink('Lihat semua','/admin/missions',Object.fromEntries(params)))),
+            (() => {
+                const seeAll = hashLink([el('span', {}, 'Lihat semua'), icon('arrow-right')], '/admin/missions', Object.fromEntries(params));
+                seeAll.className = 'dashboard-link';
+                return section('Misi jatuh tempo',data.due_missions.length ? data.due_missions.map(mission => {
+                    const left = daysLeft(mission.due_at);
+                    return el('article',{class:`deadline-row deadline-row--${urgency(left)}`},
+                        el('div',{class:'deadline-row-head'},el('strong',{},mission.title),
+                            el('span',{class:'deadline-badge'},left < 0 ? 'Lewat tenggat' : left === 0 ? 'Jatuh tempo hari ini' : `${number(left)} hari lagi`)),
+                        el('p',{},`Deadline terdekat: ${date(mission.due_at,data.timezone,true)}`),
+                        el('div',{class:'submission-tracker'},
+                            el('span',{},`${number(mission.submitted_count)}/${number(mission.recipient_count)} terkirim`),
+                            el('progress',{value:mission.submitted_count,max:mission.recipient_count,'aria-label':`Assignment terkirim untuk ${mission.title}`})));
+                })
+                    : empty('Tidak ada misi jatuh tempo dalam 7 hari.'),seeAll);
+            })()),
         (() => {
             const reviewQueue = section('Antrean review terbaru',
                 table(['No.','Misi','Tenggat','Status','Aksi'],data.review_queue.map((assignment,index) => [number(index + 1),assignment.title,date(assignment.due_at,data.timezone,true),status(assignment.status),

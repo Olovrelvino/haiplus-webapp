@@ -94,6 +94,13 @@ class MissionSubmissionController extends Controller
         return response()->json($assignments, 200, ['Cache-Control' => 'no-store']);
     }
 
+    // Lightweight count for the admin sidebar's Submission Review badge, across every program.
+    public function pendingCount(): JsonResponse
+    {
+        return response()->json(['data' => ['pending' => $this->assignments(summary: true)->where('a.status', 'submitted')->count()]],
+            200, ['Cache-Control' => 'no-store']);
+    }
+
     public function adminShow(Request $request, string $assignment): JsonResponse
     {
         return $this->show($request, $assignment, null);
@@ -181,6 +188,7 @@ class MissionSubmissionController extends Controller
         abort_unless(in_array($evidence['mode'] ?? null, ['link', 'screenshot', 'both', 'either', 'none'], true),
             503, 'The mission evidence policy is unavailable.');
         abort_if($record->mission_status === 'archived', 409, 'The mission has been deleted.');
+        abort_if($record->mission_status === 'paused', 409, 'The mission has been temporarily deactivated.');
         abort_if(CarbonImmutable::parse($record->due_at, 'UTC')->isPast(), 409, 'The submission deadline has passed.');
 
         return $evidence;
@@ -293,7 +301,7 @@ class MissionSubmissionController extends Controller
             ->join('users as u', 'u.id', '=', 'pm.user_id')
             ->join('programs as p', 'p.id', '=', 'm.program_id')
             ->whereColumn('pm.program_id', 'm.program_id')
-            ->whereIn('m.status', ['published', 'archived'])
+            ->whereIn('m.status', ['published', 'paused', 'archived'])
             ->when($membership !== null, fn (Builder $query) => $query->where('a.program_member_id', $membership));
         if ($summary) {
             return $query->select(['a.public_id', 'a.status', 'a.due_at', 'u.name as member_name', 'm.title', 'm.type']);

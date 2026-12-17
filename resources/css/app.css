@@ -730,6 +730,19 @@
         min-height: var(--hai-size-target);
     }
 
+    .button--danger {
+        background: var(--hai-color-status-error-text);
+        color: var(--hai-color-text-on-primary);
+    }
+
+    .button--danger:hover {
+        background: color-mix(in srgb, var(--hai-color-status-error-text) 85%, black);
+    }
+
+    .button--danger:active {
+        background: color-mix(in srgb, var(--hai-color-status-error-text) 70%, black);
+    }
+
     .button:disabled {
         background: var(--hai-color-action-disabled-bg);
         color: var(--hai-color-text-secondary);
@@ -896,14 +909,6 @@
         text-align: center;
     }
 
-    .auth-footer {
-        margin-top: auto;
-        padding: var(--hai-space-24) var(--hai-space-16) max(var(--hai-space-24), env(safe-area-inset-bottom, 0px));
-        text-align: center;
-        color: var(--hai-color-text-secondary);
-        font: var(--hai-font-label);
-    }
-
     .field {
         display: grid;
         gap: var(--hai-space-8);
@@ -955,7 +960,7 @@
 
     .admin-shell {
         min-height: 100svh;
-        background: var(--hai-color-surface-ops);
+        background: var(--hai-color-surface-subtle);
     }
 
     .admin-sidebar {
@@ -991,11 +996,12 @@
 
     .admin-nav {
         display: grid;
-        gap: var(--hai-space-4);
+        gap: var(--hai-space-8);
         padding-top: var(--hai-space-12);
     }
 
     .admin-nav a {
+        position: relative;
         display: flex;
         align-items: center;
         gap: var(--hai-space-12);
@@ -1004,6 +1010,16 @@
         border-radius: var(--hai-radius-control);
         text-decoration: none;
         color: var(--hai-color-text-secondary);
+        font: var(--hai-font-body);
+        transition:
+            background-color 150ms ease,
+            color 150ms ease;
+    }
+
+    .admin-nav a > .icon {
+        width: 18px;
+        height: 18px;
+        flex: none;
     }
 
     .admin-nav a[aria-current] {

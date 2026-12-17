@@ -313,48 +313,33 @@
         gap: 16px;
     }
 
+    /* Same gradient treatment as the Reports page's 4 summary cards (.report-overview > .report-kpi),
+       uniform across all four on purpose (one card went green on a "calm" zero-count state before,
+       breaking the set), but with a light shadow only, not the deep/heavy one. */
     .admin-shell .admin-kpi {
         min-width: 0;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 40px 36px 32px;
+        grid-template-rows: 28px 36px 32px;
         align-content: start;
         gap: 12px;
         padding: 20px;
         border-radius: var(--hai-radius-feature);
-        color: #fff;
-        text-align: left;
-        text-decoration: none;
         background:
             radial-gradient(circle at 88% -14%, rgb(255 255 255 / 14%) 0, rgb(255 255 255 / 0%) 60%),
             linear-gradient(135deg, #a34e2c 0%, #873b20 55%, #66341f 100%);
-        box-shadow:
-            0 10px 22px rgb(102 52 31 / 35%),
-            0 1px 3px rgb(102 52 31 / 18%),
-            inset 0 1px 0 rgb(255 255 255 / 12%);
+        box-shadow: 0 4px 12px rgb(102 52 31 / 18%);
+        color: #fff;
+        text-align: left;
+        text-decoration: none;
         transition:
             transform 160ms ease,
-            box-shadow 160ms ease,
-            background-color 160ms ease;
+            box-shadow 160ms ease;
     }
 
-    /* One consistent icon chip for all four cards (same circular treatment as the Home member
-       "Pintasan" shortcuts), not a per-tone color hierarchy: that was also why one card's icon
-       went green on a "calm" zero-count state, breaking the set. Frosted glass + gold glyph so the
-       badge reads against the terracotta card instead of blending into it. */
     .admin-kpi > .icon {
-        width: 20px;
-        height: 20px;
-        padding: 10px;
-        border-radius: 50%;
-        box-sizing: content-box;
-        background:
-            radial-gradient(circle at 30% 24%, rgb(255 255 255 / 35%) 0, rgb(255 255 255 / 0%) 60%),
-            rgb(255 255 255 / 14%);
-        box-shadow:
-            inset 0 1px 1px rgb(255 255 255 / 35%),
-            inset 0 -2px 4px rgb(0 0 0 / 18%),
-            0 2px 5px rgb(0 0 0 / 20%);
+        width: 24px;
+        height: 24px;
         color: #ffd58a;
     }
 
@@ -375,6 +360,45 @@
     .dashboard-count-badge--action {
         background: #a95030;
         color: #fff;
+    }
+
+    .dashboard-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        align-self: start;
+        padding: 4px 0;
+        border: 0;
+        background: none;
+        box-shadow: none;
+        color: var(--hai-color-action-primary);
+        font: 600 13px/18px var(--hai-font-family);
+    }
+
+    .dashboard-link:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    .dashboard-link .icon {
+        width: 16px;
+        height: 16px;
+    }
+
+    .admin-nav-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        margin-left: auto;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--hai-color-action-primary);
+        color: var(--hai-color-text-on-primary);
+        font-size: 11px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
     }
 
     .dashboard-trend-average {
@@ -416,42 +440,35 @@
         align-self: start;
         margin: 0;
         color: #ffd58a;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 600;
-        line-height: 18px;
+        line-height: 16px;
         text-transform: uppercase;
-        letter-spacing: 1px;
+        letter-spacing: 0.06em;
         overflow-wrap: anywhere;
     }
 
     .admin-kpi .metric {
         align-self: end;
         color: #fff;
-        font-size: 28px;
-        line-height: 32px;
+        font-size: 30px;
+        font-weight: 800;
+        line-height: 34px;
         font-variant-numeric: tabular-nums;
     }
 
     .admin-shell .admin-kpi:hover {
-        transform: translateY(-6px);
-        background:
-            radial-gradient(circle at 88% -14%, rgb(255 255 255 / 20%) 0, rgb(255 255 255 / 0%) 60%),
-            linear-gradient(135deg, #b1572f 0%, #873b20 55%, #572c19 100%);
-        box-shadow:
-            0 20px 34px rgb(102 52 31 / 42%),
-            0 4px 8px rgb(102 52 31 / 20%),
-            inset 0 1px 0 rgb(255 255 255 / 16%);
+        transform: translateY(-2px);
+        box-shadow: 0 8px 18px rgb(102 52 31 / 24%);
     }
 
     .admin-shell .admin-kpi:active {
-        transform: translateY(-2px);
-        box-shadow:
-            0 8px 16px rgb(102 52 31 / 32%),
-            0 1px 3px rgb(102 52 31 / 18%);
+        transform: translateY(0);
+        box-shadow: 0 4px 12px rgb(102 52 31 / 18%);
     }
 
     .admin-shell .admin-kpi:focus-visible {
-        outline: 2px solid var(--hai-color-focus-ring);
+        outline: 2px solid #fff;
         outline-offset: 3px;
     }
 
@@ -470,7 +487,7 @@
         gap: 16px;
     }
 
-    .dashboard-columns > .panel {
+    .dashboard-columns > .panel:first-child {
         min-height: 300px;
     }
 
@@ -2557,7 +2574,7 @@
         height: 136px;
         display: flex;
         align-items: end;
-        border-bottom: 1px solid var(--hai-color-border-control);
+        border-bottom: 1px solid var(--hai-color-border-subtle);
     }
 
     .trend-bar > span {
@@ -3128,26 +3145,97 @@
 
     .reports-period {
         display: flex;
+        flex: 0 1 auto;
         flex-wrap: wrap;
-        align-items: flex-end;
+        align-items: center;
         justify-content: flex-end;
-        gap: 10px;
+        gap: 12px;
+        min-width: 410px;
         margin-left: auto;
     }
 
-    .reports-period-group {
-        display: flex;
-        flex-wrap: nowrap;
-        align-items: flex-end;
-        gap: 10px;
-    }
-
-    .reports-period .field {
-        flex: 0 1 200px;
+    .reports-range-picker {
+        position: relative;
+        flex: 0 1 240px;
         min-width: 0;
     }
 
-    .reports-period > [hidden] {
+    .reports-range-trigger {
+        width: 100%;
+        cursor: pointer;
+        list-style: none;
+    }
+
+    .reports-range-trigger::-webkit-details-marker {
+        display: none;
+    }
+
+    .reports-range-trigger:focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: 2px;
+    }
+
+    .reports-range-popover {
+        position: absolute;
+        z-index: 20;
+        top: calc(100% + 8px);
+        right: 0;
+        display: grid;
+        gap: 4px;
+        width: max-content;
+        min-width: 260px;
+        padding: 8px;
+        border: 1px solid var(--hai-color-border-subtle);
+        border-radius: 14px;
+        background: var(--hai-color-surface-card);
+        box-shadow: 0 8px 24px rgb(70 43 29 / 12%);
+    }
+
+    .reports-range-options {
+        display: grid;
+        gap: 2px;
+    }
+
+    .reports-range-option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 40px;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--hai-color-text-primary);
+        font: 600 13px/20px var(--hai-font-family);
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .reports-range-option:hover {
+        background: var(--hai-color-surface-selected);
+    }
+
+    .reports-range-option[aria-checked='true'] {
+        color: var(--hai-color-action-primary);
+        background: var(--hai-color-surface-subtle);
+    }
+
+    .reports-range-option .icon,
+    .reports-range-option-spacer {
+        width: 16px;
+        height: 16px;
+        flex: none;
+    }
+
+    .reports-range-custom {
+        display: grid;
+        gap: 8px;
+        margin-top: 4px;
+        padding-top: 8px;
+        border-top: 1px solid var(--hai-color-border-subtle);
+    }
+
+    .reports-range-custom[hidden] {
         display: none;
     }
 
@@ -3156,7 +3244,7 @@
         padding-inline: 14px;
     }
 
-    /* Descendant, not direct-child: the Export CSV button sits one level deeper, inside .reports-export. Same size as the period select and Terapkan so the filter row stays consistent. */
+    /* Descendant, not direct-child: the Export CSV button sits one level deeper, inside .reports-export. Same size as the period trigger so the filter row stays consistent. */
     .reports-period .button {
         flex: none;
         min-height: 44px;
@@ -3193,9 +3281,7 @@
         background:
             radial-gradient(circle at 88% -14%, rgb(255 255 255 / 14%) 0, rgb(255 255 255 / 0%) 60%),
             linear-gradient(135deg, #a34e2c 0%, #873b20 55%, #66341f 100%);
-        box-shadow:
-            0 10px 22px rgb(102 52 31 / 35%),
-            inset 0 1px 0 rgb(255 255 255 / 12%);
+        box-shadow: 0 4px 12px rgb(102 52 31 / 18%);
     }
 
     .report-overview > .report-kpi > span {
@@ -3456,6 +3542,73 @@
     .mission-row-actions > span:focus-visible {
         outline: 2px solid var(--hai-color-focus-ring);
         outline-offset: 2px;
+    }
+
+    .mission-more-wrap {
+        position: relative;
+        display: inline-flex;
+    }
+
+    .mission-more-menu {
+        position: fixed;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        min-width: 190px;
+        padding: 6px;
+        background: var(--hai-color-surface-card);
+        border: 1px solid var(--hai-color-border-control);
+        border-radius: var(--hai-radius-control);
+        box-shadow: var(--hai-shadow-card);
+    }
+
+    .mission-more-menu[hidden] {
+        display: none;
+    }
+
+    .mission-more-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        background: none;
+        border-radius: calc(var(--hai-radius-control) - 4px);
+        font: var(--hai-font-body);
+        color: var(--hai-color-text-primary);
+        text-align: left;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .mission-more-item:hover {
+        background: var(--hai-color-surface-selected);
+    }
+
+    .mission-more-item:focus-visible {
+        outline: 2px solid var(--hai-color-focus-ring);
+        outline-offset: -2px;
+    }
+
+    .mission-more-item .icon {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+    }
+
+    .mission-more-item--danger {
+        color: var(--hai-color-status-error-text);
+    }
+
+    .mission-more-item--danger:hover {
+        background: var(--hai-color-status-error-bg);
+    }
+
+    .mission-more-item:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
     }
 
     .mission-list .submission-tracker,
@@ -4800,16 +4953,21 @@
     @media (max-width: 599px) {
         .reports-period {
             width: 100%;
+            min-width: 0;
             margin-left: 0;
             justify-content: stretch;
         }
 
-        .reports-period-group {
+        .reports-range-picker,
+        .reports-export {
             flex: 1 1 100%;
         }
 
-        .reports-period-group .field {
-            flex: 1 1 auto;
+        .reports-range-popover {
+            left: 0;
+            right: 0;
+            width: auto;
+            min-width: 0;
         }
 
         .report-card {
@@ -5001,14 +5159,29 @@
     }
 
     .admin-shell .admin-nav a:hover {
-        background: var(--hai-neutral-white);
+        background: var(--hai-color-surface-subtle);
         color: var(--hai-brand-terracotta);
     }
 
+    /* Left accent indicator instead of a filled pill: a 3px terracotta tick flush with the
+       sidebar's own edge, not a solid background, so the active row stays minimal. */
     .admin-shell .admin-nav a[aria-current] {
+        background: transparent;
+        color: var(--hai-brand-terracotta);
+        font-weight: 600;
+        box-shadow: none;
+    }
+
+    .admin-shell .admin-nav a[aria-current]::before {
+        content: '';
+        position: absolute;
+        left: calc(-1 * var(--hai-space-16));
+        top: 50%;
+        width: 3px;
+        height: 26px;
+        border-radius: 999px;
         background: var(--hai-brand-terracotta);
-        color: var(--hai-neutral-white);
-        box-shadow: var(--hai-shadow-card);
+        transform: translateY(-50%);
     }
 
     .admin-shell .admin-account > .admin-account-trigger:hover {

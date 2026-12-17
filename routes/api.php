@@ -189,8 +189,10 @@ Route::middleware(['web', ApiSessionSecurity::class])->where($publicIds)->group(
             Route::post('/missions', [OperationalMissionController::class, 'store']);
             Route::put('/missions/{mission}', [OperationalMissionController::class, 'update']);
             Route::delete('/missions/{mission}', [OperationalMissionController::class, 'destroy']);
+            Route::post('/missions/{mission}/activation', [OperationalMissionController::class, 'activation']);
             Route::get('/missions/{mission}/assignments', [OperationalMissionController::class, 'assignments']);
             Route::get('/mission-submissions', [MissionSubmissionController::class, 'adminIndex']);
+            Route::get('/mission-submissions/pending-count', [MissionSubmissionController::class, 'pendingCount']);
             Route::get('/mission-assignments/{assignment}', [MissionSubmissionController::class, 'adminShow']);
             Route::post('/mission-assignments/{assignment}/submissions/{submission}/review', [MissionSubmissionController::class, 'review']);
             Route::get('/mission-assignments/{assignment}/assets/{asset}', [MissionSubmissionController::class, 'adminDownload'])->middleware('signed')->name('admin.mission-assets.download');

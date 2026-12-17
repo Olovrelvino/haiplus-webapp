@@ -2858,6 +2858,7 @@
 
     .notification-actions {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
@@ -2866,6 +2867,19 @@
     .notification-actions .button {
         width: auto;
         font-size: 12px;
+    }
+
+    .notification-group-title {
+        margin: 4px 4px 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--hai-color-text-secondary);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
+    .notification-group + .notification-group {
+        margin-top: 16px;
     }
 
     .notification-list {
@@ -2897,6 +2911,7 @@
 
     .notification-item--unread {
         background: var(--hai-color-surface-subtle);
+        box-shadow: inset 3px 0 0 var(--hai-color-action-primary);
     }
 
     .notification-item:hover,
@@ -2912,6 +2927,11 @@
         border-radius: 12px;
         color: var(--hai-color-action-primary);
         background: var(--hai-color-surface-selected);
+    }
+
+    .notification-item:not(.notification-item--unread) .entry-icon {
+        color: var(--hai-color-text-secondary);
+        background: var(--hai-color-surface-subtle);
     }
 
     .notification-copy {
