@@ -225,8 +225,7 @@ export function reportAnalytics({ api, selected, signal, params }) {
     } }, picker, exportControl);
     const scope = el('p', { class: 'reports-range' });
     const toolbar = el('div', { class: 'reports-toolbar' },
-        el('div', { class: 'reports-toolbar-text' }, el('h2', {}, 'Analytic Programs'),
-            el('p', { class: 'admin-scope' }, 'Check-in, konten, submission, dan misi program pada periode yang dipilih.'), scope),
+        el('div', { class: 'reports-toolbar-text' }, scope),
         form);
     const missionSort = missionSorts.some(([key]) => key === params.get('mission_sort')) ? params.get('mission_sort') : 'most_assigned';
     const sorter = inputField('mission_sort', 'Urutkan misi', { value: missionSort, required: false, leadingIcon: 'filter', options: missionSorts });

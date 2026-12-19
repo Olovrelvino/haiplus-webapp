@@ -52,11 +52,16 @@ export function walletPanel({ api, path, signal, params, admin = false, timezone
         });
         paging.classList.add('points-pagination');
         paging.prepend(el('p', {}, `Halaman ${number(params.get('ledger_page') ?? 1)} · ${number(wallet.transactions.data.length)} transaksi · ${timezone}`));
+        const headline = el('section', { class: 'points-wallet-headline', 'aria-label': 'Saldo wallet KOL ini' },
+            el('div', {}, el('p', { class: 'points-wallet-headline-label' }, icon('wallet'), 'Saldo Wallet KOL Ini'),
+                el('strong', { class: 'points-wallet-headline-value' }, `${number(wallet.balance)} poin`),
+                el('span', { class: 'points-wallet-headline-hint' }, 'Berubah otomatis saat KOL menukar reward')),
+            hashLink('Pilih KOL lain', '/admin/points', Object.fromEntries([...params].filter(([key]) => !['member', 'ledger_page'].includes(key)))));
         return el('div', { class: 'admin-wallet' },
+            headline,
             el('div', { class: 'points-header-actions' }, el('button', { type: 'button', class: 'button button--secondary', disabled: true, title: 'Ekspor ledger belum tersedia dari API.' }, icon('file-download'), 'Ekspor CSV')),
             searchBox,
             el('section', { class: 'points-table-card points-ledger-card', 'aria-label': 'Ledger KOL terpilih' }, ledger, noMatches, paging,
-                el('div', { class: 'points-wallet-summary' }, el('p', {}, 'Saldo wallet ', el('strong', {}, `${number(wallet.balance)} poin`)), hashLink('Pilih KOL lain', '/admin/points', Object.fromEntries([...params].filter(([key]) => !['member', 'ledger_page'].includes(key))))),
                 el('aside', { class: 'points-ledger-note' }, icon('shield'), 'Saldo wallet berbeda dari skor leaderboard. Transaksi historis mempertahankan snapshot aturan saat kredit diberikan.')));
     }, signal);
 }
@@ -141,4 +146,4 @@ export function memberLeaderboard(context) {
     return requireConsent(context, 'program_terms', () => leaderboardPanel({ ...context, path: context.base, key: 'membership', full: true }));
 }
 
-const eventLabel = value => ({daily_checkin:'Daily check-in',onboarding:'Onboarding selesai',weekly_reflection:'Refleksi mingguan',healthy_habit_challenge:'Healthy habit challenge',instagram_story:'Misi Story',instagram_reels:'Misi Reels',tiktok:'Misi TikTok',instagram_reels_tiktok:'Misi Reels / TikTok',content_insights:'Content insights',mission_approved:'Misi disetujui',participation_reversal:'Pembalikan poin',admin_adjustment:'Koreksi admin'})[value] ?? value.replaceAll('_',' ');
+const eventLabel = value => ({daily_checkin:'Daily check-in',onboarding:'Onboarding selesai',weekly_reflection:'Refleksi mingguan',healthy_habit_challenge:'Healthy habit challenge',instagram_story:'Misi Story',instagram_reels:'Misi Reels',tiktok:'Misi TikTok',instagram_reels_tiktok:'Misi Reels / TikTok',content_insights:'Content insights',mission_approved:'Misi disetujui',participation_reversal:'Pembalikan poin',reward_debit:'Penukaran reward',reward_refund:'Pengembalian poin reward',admin_adjustment:'Koreksi admin'})[value] ?? value.replaceAll('_',' ');

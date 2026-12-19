@@ -93,7 +93,9 @@
     --hai-role-brand: var(--hai-brand-terracotta);
     --hai-role-heading-key: var(--hai-brand-terracotta);
     --hai-role-subtle: color-mix(in srgb, var(--hai-brand-cream) 28%, var(--hai-neutral-white));
-    --hai-role-segment: color-mix(in srgb, var(--hai-brand-cream) 60%, var(--hai-neutral-white));
+    /* Neutral, not cream: a segmented-control track (points-tabs, filter chips) can sit directly on
+       the page, which is now cream-tinted too (admin-shell background), so a cream track would blend in. */
+    --hai-role-segment: var(--hai-neutral-border);
     /* A visibly different panel from the white content area, without leaving the brand palette. */
     --hai-role-sidebar: color-mix(in srgb, var(--hai-brand-cream) 55%, var(--hai-neutral-white));
 }

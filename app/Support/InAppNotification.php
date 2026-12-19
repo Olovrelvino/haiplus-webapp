@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 class InAppNotification
 {
-    public const EVENTS = ['reward_claim_status', 'referral_status', 'mission_status', 'checkin_reminder', 'mission_reminder'];
+    public const EVENTS = ['reward_claim_status', 'referral_status', 'mission_status', 'checkin_reminder', 'mission_reminder', 'new_reward'];
 
     public static function send(int $memberId, string $event, string $key, array $payload): void
     {
@@ -17,7 +17,7 @@ class InAppNotification
             return;
         }
         abort_unless(in_array($event, self::EVENTS, true)
-            && strlen($key) <= 191 && ! array_diff(array_keys($payload), ['resource_id', 'status', 'date', 'due_at']), 500);
+            && strlen($key) <= 191 && ! array_diff(array_keys($payload), ['resource_id', 'status', 'date', 'due_at', 'reward_type']), 500);
         foreach ($payload as $field => $value) {
             abort_unless(is_string($value) && strlen($value) <= 64, 500);
             if ($field === 'resource_id') {
@@ -59,7 +59,7 @@ class InAppNotification
             return [];
         }
         $result = [];
-        foreach (array_intersect_key($payload, array_flip(['resource_id', 'status', 'date', 'due_at'])) as $field => $value) {
+        foreach (array_intersect_key($payload, array_flip(['resource_id', 'status', 'date', 'due_at', 'reward_type'])) as $field => $value) {
             if (! is_string($value) || strlen($value) > 64) {
                 continue;
             }
@@ -69,6 +69,7 @@ class InAppNotification
                     'fulfilled', 'expired', 'submitted', 'under_review', 'approved', 'joined', 'revision', 'published'], true),
                 'date' => preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $value),
                 'due_at' => preg_match('/\A\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]{8,30}\z/', $value),
+                'reward_type' => in_array($value, ['voucher', 'discount', 'gift', 'platform_voucher'], true),
             };
             if ($valid) {
                 $result[$field] = $value;

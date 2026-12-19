@@ -643,7 +643,6 @@ export function adminReview(context) {
     }, 60000);
     signal?.addEventListener('abort', () => { clearInterval(clock); detailController?.abort(); }, { once: true });
     return el('div', { class: 'submission-review' },
-        el('p', { class: 'review-caption' }, 'Submission dan hasil review · waktu dalam WIB · jumlah pada halaman ini'),
         el('div', { class: 'review-toolbar' }, filters, type.node),
         el('div', { class: 'review-grid' }, queue, detail));
 }
@@ -737,7 +736,6 @@ export function adminReports(context) {
                 table(['No', 'Nama KOL', 'Hari Program', 'Total Check-in', 'Persentase Check-in', 'Check-in Terakhir', 'Status', 'Detail'], rows), paging);
         exportControl.classList.add('participation-export');
         return el('div', { class: 'admin-participation stack' },
-            el('p', { class: 'admin-scope' }, 'Tabel dan CSV partisipasi mengikuti pencarian/status. Progres check-in memakai target 90 hari, terpisah dari compliance dan filter tanggal analytics.'),
             el('div', { class: 'participation-header' }, caption, exportControl), filters, list);
     }, signal);
     return el('div', { class: 'reports-page stack' }, navigation, participation);

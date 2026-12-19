@@ -23,7 +23,9 @@ function describe(item, timezone) {
     if (type === 'checkin_reminder') return ['Belum check-in hari ini', day ? `Jangan lupa check-in untuk ${day} sebelum hari berganti.` : 'Jangan lupa check-in sebelum hari berganti.'];
     if (type === 'reward_claim_status') {
         return ({
-            issued: ['Penukaran reward diproses', 'Reward kamu sedang diproses admin.'],
+            issued: payload?.reward_type === 'platform_voucher'
+                ? ['Reward siap dipakai', 'Kode voucher kamu sudah bisa digunakan.']
+                : ['Penukaran reward diproses', 'Reward kamu sedang diproses admin.'],
             fulfilled: ['Reward sudah diberikan', 'Reward kamu sudah diberikan. Buka riwayat penukaran untuk detail.'],
             rejected: ['Penukaran ditolak', 'Penukaran reward kamu ditolak. Poin sudah dikembalikan.'],
             cancelled: ['Penukaran dibatalkan', 'Penukaran reward kamu dibatalkan.'],
@@ -38,11 +40,12 @@ function describe(item, timezone) {
             joined: ['Teman bergabung lewat referral kamu', 'Kamu mendapat bonus poin referral.'],
         })[payload?.status] ?? ['Pembaruan referral', 'Ada pembaruan untuk referral kamu.'];
     }
+    if (type === 'new_reward') return ['Reward baru tersedia', 'Ada reward baru yang bisa kamu klaim. Ketuk untuk melihat.'];
     return ['Notifikasi program', 'Ada pembaruan untuk program kamu.'];
 }
 
 const missionIcons = { published: 'missions', approved: 'check', rejected: 'close', revision: 'pencil' };
-const categoryIcons = { mission_reminder: 'calendar', checkin_reminder: 'flame', reward_claim_status: 'rewards', referral_status: 'people' };
+const categoryIcons = { mission_reminder: 'calendar', checkin_reminder: 'flame', reward_claim_status: 'rewards', referral_status: 'people', new_reward: 'rewards' };
 const categoryIcon = (item) => item.event_type === 'mission_status' ? missionIcons[item.payload?.status] ?? 'missions' : categoryIcons[item.event_type] ?? 'bell';
 
 function target(item, selected) {
@@ -50,6 +53,7 @@ function target(item, selected) {
     if (!resourceId) return null;
     if (['mission_status', 'mission_reminder'].includes(item.event_type)) return `/member/missions?${new URLSearchParams({ membership: selected.id, assignment: resourceId })}`;
     if (item.event_type === 'reward_claim_status') return `/member/rewards?${new URLSearchParams({ membership: selected.id, rtab: 'history' })}`;
+    if (item.event_type === 'new_reward') return `/member/rewards?${new URLSearchParams({ membership: selected.id, reward: resourceId })}`;
     return null;
 }
 

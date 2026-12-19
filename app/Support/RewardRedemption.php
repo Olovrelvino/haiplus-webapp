@@ -37,6 +37,9 @@ class RewardRedemption
             abort_unless($reward->is_active && $reward->archived_at === null
                 && ($reward->starts_at === null || CarbonImmutable::parse($reward->starts_at)->lte(now()))
                 && ($reward->expires_at === null || CarbonImmutable::parse($reward->expires_at)->gt(now())), 409, 'Reward is unavailable.');
+            if ($reward->reward_type === 'platform_voucher') {
+                return ['record' => self::claimPlatformVoucher($actorId, $member, $reward, $key), 'created' => true];
+            }
             abort_unless((int) $reward->point_cost > 0 && $reward->stock > $reward->stock_reserved, 409, 'Reward is unavailable.');
             $count = DB::table('reward_claims')->where('program_member_id', $member->id)->where('reward_id', $reward->id)
                 ->whereNotIn('status', ['cancelled', 'rejected', 'reversed'])
@@ -116,6 +119,12 @@ class RewardRedemption
                 return $claim;
             }
             $policy = json_decode($claim->policy_json ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+            // A platform voucher is issued the instant it's claimed and never enters review, so none
+            // of these actions apply to it. The UI never offers them, but nothing below blocks a direct
+            // API call, and without this check it would fall through to the legacy-shape guard, which is
+            // meant for pre-policy_json migrated data and would report "Legacy claim requires reconciliation."
+            abort_if(($policy['reward_type'] ?? null) === 'platform_voucher', 409,
+                'A platform voucher claim is issued automatically and cannot be reviewed or reversed manually.');
             abort_unless(isset($policy['reward_type'], $policy['voucher_valid_days'], $policy['refund_expired']), 409, 'Legacy claim requires reconciliation.');
             $target = ['approve' => 'issued', 'reject' => 'rejected', 'cancel' => 'cancelled', 'reverse' => 'reversed', 'fulfill' => 'fulfilled', 'expire' => 'expired'][$action];
             if ($claim->status === $target) {
@@ -167,6 +176,59 @@ class RewardRedemption
     public static function enabled(): void
     {
         abort_unless(config('hai_phase2.pic_approved') === true && config('hai_phase2.redemptions_enabled') === true, 503);
+    }
+
+    /**
+     * A digital voucher claim: point_cost is spent from the wallet (a reward_debit, which the
+     * leaderboard never counts), there is no approval step, and the code lives on the reward itself rather than a
+     * per-claim issued_vouchers row. The member row is already locked by the caller, so a repeat
+     * request from the same member serializes here; claim_fingerprint is the DB-level backstop.
+     */
+    private static function claimPlatformVoucher(int $actorId, ProgramMember $member, object $reward, string $key): object
+    {
+        abort_if(DB::table('reward_claims')->where('program_member_id', $member->id)
+            ->where('reward_id', $reward->id)->exists(), 409, 'The reward quota is reached.');
+        $balance = (int) DB::table('point_transactions')->where('program_member_id', $member->id)->sum('points_delta');
+        abort_if($balance < $reward->point_cost, 409, 'Insufficient points.');
+        $updated = DB::table('rewards')->where('id', $reward->id)->where('stock', '>', 0)->update(['stock' => DB::raw('stock - 1')]);
+        abort_unless($updated === 1, 409, 'Reward is unavailable.');
+        // Unique mode: the reward row is already locked, so two members can't pick the same code.
+        $code = $reward->voucher_code;
+        if ($reward->code_mode === 'unique') {
+            $slot = DB::table('reward_voucher_codes')->where('reward_id', $reward->id)->whereNull('reward_claim_id')
+                ->orderBy('id')->lockForUpdate()->first();
+            abort_if($slot === null, 409, 'Reward is unavailable.');
+            $code = $slot->code;
+        }
+        $policy = ['reward_type' => 'platform_voucher', 'name' => $reward->name, 'brand' => $reward->brand,
+            'discount_label' => $reward->discount_label, 'platform' => $reward->platform, 'points_spent' => (int) $reward->point_cost,
+            'voucher_code' => $code, 'voucher_url' => $reward->voucher_url,
+            'terms' => $reward->terms, 'how_to_use' => $reward->how_to_use];
+        $id = DB::table('reward_claims')->insertGetId([
+            'program_member_id' => $member->id, 'reward_id' => $reward->id, 'points_spent' => $reward->point_cost,
+            'status' => 'issued', 'idempotency_key' => $key, 'claim_fingerprint' => $reward->id.':'.$member->id,
+            'claimed_at' => now(), 'verified_at' => now(), 'expires_at' => $reward->expires_at,
+            'policy_json' => json_encode($policy, JSON_THROW_ON_ERROR),
+        ]);
+        if ($reward->point_cost > 0) {
+            DB::table('point_transactions')->insert([
+                'program_member_id' => $member->id, 'reward_claim_id' => $id, 'event_type' => 'reward_debit',
+                'points_delta' => -$reward->point_cost, 'ranking_eligible' => false,
+                'idempotency_key' => "reward-debit:{$id}", 'created_at' => now(),
+                'snapshot_json' => json_encode(['event' => 'reward_debit', 'points' => -(int) $reward->point_cost,
+                    'ranking_eligible' => false, 'policy' => $policy], JSON_THROW_ON_ERROR),
+            ]);
+        }
+        if (isset($slot)) {
+            DB::table('reward_voucher_codes')->where('id', $slot->id)->update(['reward_claim_id' => $id, 'assigned_at' => now()]);
+        }
+        AuditLog::record($actorId, 'reward_claim.created', 'reward_claim', $id, 'Member claimed platform voucher.', [],
+            ['status' => 'issued', 'policy' => $policy]);
+        $claim = DB::table('reward_claims')->find($id);
+        InAppNotification::send($member->id, 'reward_claim_status', 'claim:'.$claim->public_id.':issued',
+            ['resource_id' => $claim->public_id, 'status' => 'issued', 'reward_type' => 'platform_voucher']);
+
+        return $claim;
     }
 
     private static function approve(int $claimId, object $reward, array $policy, int $actorId, string $reason): void

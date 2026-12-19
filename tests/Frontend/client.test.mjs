@@ -128,6 +128,19 @@ test('422 preserves field errors; server internals never become a display messag
     await assert.rejects(api.request('/me'), (error) => error.status === 500 && !error.message.includes('sentinel'));
 });
 
+test('409 surfaces the server\'s own conflict reason; other statuses keep the generic phrase', async () => {
+    const { api } = fixture([
+        json({ message: 'Reward ini pernah diklaim dan tidak bisa dihapus permanen.' }, 409),
+        json({}, 409),
+        json({ message: 'Internal detail that must never leak.' }, 404),
+    ]);
+    await assert.rejects(api.request('/me'), (error) => error.status === 409
+        && error.message === 'Reward ini pernah diklaim dan tidak bisa dihapus permanen.');
+    await assert.rejects(api.request('/me'), (error) => error.status === 409
+        && error.message === 'Data telah berubah atau tindakan sudah diproses. Muat ulang sebelum mencoba lagi.');
+    await assert.rejects(api.request('/me'), (error) => error.status === 404 && error.message === 'Data tidak tersedia.');
+});
+
 test('401 notifies auth, 429 retains Retry-After and never retries', async () => {
     let expired = 0;
     const api = createApiClient({ fetch: async () => json({}, 401), onUnauthorized: () => expired++ });

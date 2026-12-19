@@ -563,9 +563,10 @@
         background: white;
     }
 
+    /* Header row shares the same cream used for a hovered row, everywhere a table appears. */
     .admin-shell th {
         height: 42px;
-        background: var(--hai-color-surface-subtle);
+        background: var(--hai-color-surface-selected);
         font-size: 11px;
     }
 
@@ -1278,10 +1279,6 @@
         background: var(--hai-color-surface-subtle);
     }
 
-    .points-table-card tbody tr:hover {
-        background: var(--hai-color-surface-selected);
-    }
-
     .points-ledger-card {
         min-height: 712px;
     }
@@ -1347,18 +1344,49 @@
         color: var(--hai-color-text-secondary);
     }
 
-    .points-wallet-summary {
+    /* First thing admin sees opening a KOL's ledger: current balance, up front, not after the table. */
+    .points-wallet-headline {
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 12px;
-        padding: 0 24px 20px;
-        font-size: 13px;
+        gap: 16px;
+        padding: 20px 24px;
+        border-radius: 20px;
+        border: 1px solid var(--hai-neutral-border);
+        background: var(--hai-role-highlight);
     }
 
-    .points-wallet-summary strong {
+    .points-wallet-headline-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 4px;
+        color: var(--hai-color-text-secondary);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .points-wallet-headline-label .icon {
+        width: 18px;
+        height: 18px;
+        color: var(--hai-brand-terracotta);
+    }
+
+    .points-wallet-headline-value {
+        display: block;
+        color: var(--hai-brand-terracotta);
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 34px;
         font-variant-numeric: tabular-nums;
+    }
+
+    .points-wallet-headline-hint {
+        display: block;
+        margin-top: 4px;
+        color: var(--hai-color-text-secondary);
+        font-size: 12px;
     }
 
     .points-ledger-note {
@@ -1582,8 +1610,8 @@
         padding: 16px;
     }
 
-    .points-wallet-summary {
-        padding-inline: 16px;
+    .points-wallet-headline {
+        padding: 16px;
     }
 
     .points-ledger-note {
@@ -3007,10 +3035,10 @@
         width: 440px;
     }
 
-    /* Content-sized columns, not an equal three-way split: "Voucher Management" is much longer than
-       "Reward Claims", so an equal 1fr split either wrapped it or stretched the whole bar to fit it. */
+    /* Content-sized columns, not an equal split: "Reward Catalog" and "Reward Claims" differ enough
+       in length that an equal 1fr split either wrapped one or stretched the whole bar to fit it. */
     .points-tabs.rewards-tabs {
-        grid-template-columns: repeat(3, auto);
+        grid-template-columns: repeat(2, auto);
         gap: 16px;
         width: max-content;
         max-width: 100%;
@@ -3481,10 +3509,6 @@
 
     .kol-list tbody tr:nth-child(even) {
         background: var(--hai-color-surface-subtle);
-    }
-
-    .kol-list tbody tr:hover {
-        background: var(--hai-color-surface-selected);
     }
 
     .mission-list .mission-title-link {
@@ -5106,60 +5130,346 @@
     }
 }
 
+/* `.auth-dialog`/`.auth-dialog[open]` (member.css, @layer member - declared last in app.css's
+   layer order, so it outranks every layer below no matter the selector's own specificity) set a
+   440px width and force display:grid while the dialog is open, which was silently overriding this
+   dialog's own width and its flex header/body/footer split the whole time. Unlayered rules always
+   win over layered ones regardless of layer order, so these three rules escape that without
+   touching the shared base class the member auth dialogs still rely on. */
+.reward-dialog {
+    width: min(960px, calc(100% - 32px));
+    max-height: 90vh;
+    padding: 0;
+    overflow: hidden;
+}
+
+.reward-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.reward-dialog-footer .button {
+    width: auto;
+}
+
 @layer components {
-    /* The native scrollbar sat flush against the dialog's own rounded corner, visibly squaring it
-       off; hidden here, the content still scrolls the same, just without that visible bar. */
-    .reward-dialog {
-        width: min(680px, calc(100% - 32px));
-        max-height: calc(100dvh - 32px);
+    /* Header and footer stay fixed (flex, not sticky) around a scrolling body, so Save/Cancel never
+       leave the viewport on a long form. */
+    .reward-dialog-header {
+        flex: none;
+        padding: 20px 24px 16px;
+        border-bottom: 1px solid var(--hai-neutral-border);
+    }
+
+    .reward-dialog-header h2 {
+        margin: 0;
+    }
+
+    .reward-dialog-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 20px 24px;
         overflow-y: auto;
         scrollbar-width: none;
     }
 
-    .reward-dialog::-webkit-scrollbar {
+    .reward-dialog-body::-webkit-scrollbar {
         display: none;
+    }
+
+    .reward-dialog-footer {
+        display: flex;
+        flex: none;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 16px 24px;
+        border-top: 1px solid var(--hai-neutral-border);
     }
 
     .reward-form {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-        gap: 16px;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
         align-items: start;
     }
 
-    .reward-image-preview {
-        display: block;
-        width: 96px;
-        height: 96px;
-        margin-top: 8px;
-        border-radius: 10px;
-        border: 1px solid var(--hai-neutral-border);
-        background: var(--hai-role-subtle);
-        object-fit: cover;
+    @media (min-width: 640px) {
+        .reward-form {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
 
-    .reward-form > :is(button, [aria-live], .field:has(textarea), .field:has(.check-field)) {
+    /* A labelled group of fields (Informasi Voucher, Detail Klaim, ...): spans the outer grid's full
+       width, then lays its own fields out in the same 2-column pattern. */
+    .reward-form-section {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        /* Rows stretch to the tallest cell by default; a field with help text below it would then
+           stretch its shorter row-mate, nudging that field's own control out of line with its pair. */
+        align-items: start;
+        gap: 16px;
+    }
+
+    @media (min-width: 640px) {
+        .reward-form-section {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    .reward-form-section > h3 {
+        grid-column: 1 / -1;
+        margin: 0 0 -4px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--hai-neutral-border);
+        font: var(--hai-font-title);
+        color: var(--hai-role-heading-key);
+    }
+
+    .reward-form .field > p:not(.field-error) {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .reward-bulk-upload {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 4px;
+    }
+
+    .reward-bulk-upload .button {
+        min-height: 36px;
+        font-size: 12px;
+    }
+
+    .reward-unique-quota {
+        margin: 8px 0 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--hai-role-heading-key);
+    }
+
+    .reward-bulk-summary {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--hai-color-text-secondary);
+    }
+
+    .reward-bulk-summary:empty {
+        display: none;
+    }
+
+    .reward-bulk-summary.is-error {
+        color: var(--hai-color-status-error-text);
+    }
+
+    .reward-form :is(input, select, textarea) {
+        min-height: 44px;
+    }
+
+    .reward-form > :is(button, [aria-live], .field:has(textarea), .field:has(.check-field)),
+    .reward-form-section
+        > :is(button, [aria-live], .field:has(textarea), .field:has(.check-field), .field:has(.upload-dropzone)) {
         grid-column: 1 / -1;
     }
 
-    .reward-form > button {
-        justify-self: start;
+    /* Dropzone replaces a bare file input: the real <input type="file"> stays in the DOM (hidden)
+       so it keeps working for click-to-pick, drag-drop and form submission; the dropzone is just
+       its visual surface. */
+    .upload-dropzone {
+        position: relative;
+        display: grid;
+        place-items: center;
+        min-height: 160px;
+        padding: 16px;
+        border: 1.5px dashed var(--hai-neutral-border);
+        border-radius: var(--hai-radius-card);
+        background: var(--hai-role-subtle);
+        cursor: pointer;
+        transition:
+            border-color 150ms ease,
+            background-color 150ms ease;
     }
 
-    .reward-dialog > .button--secondary {
-        margin-top: 12px;
+    .upload-dropzone:hover,
+    .upload-dropzone:focus-visible {
+        border-color: var(--hai-brand-terracotta);
+        outline: none;
+    }
+
+    .upload-dropzone.is-dragover {
+        border-color: var(--hai-brand-terracotta);
+        background: var(--hai-role-highlight);
+    }
+
+    .upload-dropzone > img {
+        max-width: 100%;
+        max-height: 220px;
+        border-radius: calc(var(--hai-radius-card) - 4px);
+        object-fit: cover;
+    }
+
+    .upload-dropzone-empty {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        color: var(--hai-neutral-text-muted);
+        text-align: center;
+        font-size: 13px;
+    }
+
+    .upload-dropzone-empty .icon {
+        width: 28px;
+        height: 28px;
+        color: var(--hai-brand-terracotta);
+    }
+
+    .upload-dropzone-remove {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: 999px;
+        background: var(--hai-neutral-white);
+        color: var(--hai-neutral-text);
+    }
+
+    .upload-dropzone-remove:hover {
+        background: var(--hai-role-highlight);
+        color: var(--hai-brand-terracotta);
+    }
+
+    /* Platform's searchable dropdown. shortcut: the panel is positioned relative to the field, not
+       portalled to the viewport, so it can get clipped if the field ever sits near the bottom of the
+       scrollable dialog body; upgrade to a floating/portal placement if that happens in practice. */
+    .combobox {
+        position: relative;
+    }
+
+    .combobox-chevron {
+        position: absolute;
+        top: 50%;
+        right: 14px;
+        display: grid;
+        place-items: center;
+        transform: translateY(-50%);
+        color: var(--hai-neutral-text-muted);
+        pointer-events: none;
+    }
+
+    .combobox-chevron .icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .combobox-panel {
+        position: absolute;
+        z-index: 5;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 6px;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: var(--hai-radius-control);
+        background: var(--hai-neutral-white);
+        box-shadow: var(--hai-shadow-card);
+    }
+
+    .combobox-list > li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: var(--hai-radius-small);
+        font-size: 13px;
+        cursor: pointer;
+    }
+
+    .combobox-list > li:hover {
+        background: var(--hai-role-highlight);
+        color: var(--hai-brand-terracotta);
+    }
+
+    .combobox-option-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .combobox-option-delete {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--hai-radius-small);
+        background: transparent;
+        color: var(--hai-neutral-text-muted);
+        cursor: pointer;
+    }
+
+    .combobox-option-delete:hover {
+        background: var(--hai-color-status-error-bg);
+        color: var(--hai-color-status-error-text);
+    }
+
+    .combobox-option-delete .icon {
+        width: 16px;
+        height: 16px;
+    }
+
+    .combobox-list > .combobox-add-trigger {
+        color: var(--hai-brand-terracotta);
+        font-weight: 600;
+    }
+
+    .combobox-add {
+        display: grid;
+        gap: 8px;
+        max-height: none;
+    }
+
+    .combobox-add > p:first-child {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .combobox-add-actions {
+        display: flex;
+        gap: 8px;
     }
 }
 
 @layer components {
-    /* A distinct nav rail, separate from the white content area (sidebar visual-separation request). */
-    .admin-shell .admin-sidebar {
+    /* Soft Cream now distinguishes the content area; the nav rail is plain white instead
+       (sidebar/background swap request - cream moved from the rail to the page behind it). */
+    .admin-shell {
         background: var(--hai-role-sidebar);
+    }
+
+    .admin-shell .admin-sidebar {
+        background: var(--hai-neutral-white);
         border-right-color: var(--hai-neutral-border);
     }
 
     .admin-shell .admin-nav a:hover {
-        background: var(--hai-color-surface-subtle);
+        background: var(--hai-role-highlight);
         color: var(--hai-brand-terracotta);
     }
 
@@ -5184,16 +5494,25 @@
         transform: translateY(-50%);
     }
 
+    /* These used to pop white-on-cream; the rail is now white itself, so they need the cream
+       chip instead or hovering/opening them would show no feedback at all. */
     .admin-shell .admin-account > .admin-account-trigger:hover {
-        background: var(--hai-neutral-white);
+        background: var(--hai-role-highlight);
     }
 
     .admin-shell .admin-account > .admin-account-trigger:active,
     .admin-shell .admin-account[open] > .admin-account-trigger {
-        background: var(--hai-neutral-white);
+        background: var(--hai-role-highlight);
     }
 
     .admin-shell .admin-menu summary:hover {
-        background: var(--hai-neutral-white);
+        background: var(--hai-role-highlight);
+    }
+
+    /* Declared last on purpose: several tables zebra-stripe even rows with :nth-child(even), equal
+       specificity to this rule, so source order is what lets a hovered even row still show the
+       hover color instead of the stripe. */
+    .admin-shell tbody tr:hover {
+        background: var(--hai-color-surface-selected);
     }
 }

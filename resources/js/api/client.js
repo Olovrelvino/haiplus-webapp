@@ -11,8 +11,12 @@ const messages = {
 };
 
 export class ApiError extends Error {
-    constructor(status, { errors = {}, retryAfter = null, committed = false } = {}) {
-        super(messages[status] ?? 'Permintaan gagal. Silakan coba lagi nanti.');
+    // For every status but 409, the backend always sanitizes the body to a generic phrase
+    // (ApiErrorResponse::sanitize), so the table below stays authoritative there. A 409 is the one
+    // case it deliberately lets a real business reason through (e.g. "Reward ini pernah diklaim dan
+    // tidak bisa dihapus permanen."), so that message is preferred when the server sent one.
+    constructor(status, { errors = {}, retryAfter = null, committed = false, message } = {}) {
+        super(status === 409 && message ? message : (messages[status] ?? 'Permintaan gagal. Silakan coba lagi nanti.'));
         this.name = 'ApiError';
         this.status = status;
         this.errors = errors;
@@ -132,6 +136,7 @@ export function createApiClient({ fetch: send = globalThis.fetch, cookie = () =>
                 throw new ApiError(response.status, {
                     errors: response.status === 422 && data?.errors && typeof data.errors === 'object' ? data.errors : {},
                     retryAfter: response.headers.get('Retry-After'),
+                    message: typeof data?.message === 'string' && data.message.trim() !== '' ? data.message : undefined,
                 });
             }
             if (mutation && ['/login', '/session', '/activation/session', '/activation/completion', '/registration/context', '/registration'].includes(path)) {

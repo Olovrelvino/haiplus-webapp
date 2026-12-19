@@ -4319,7 +4319,7 @@
     }
 
     .reward-preview-row > .reward-tile {
-        flex: 0 0 150px;
+        flex: 0 0 176px;
         scroll-snap-align: start;
     }
 
@@ -4370,6 +4370,20 @@
         height: 100%;
         object-fit: cover;
         display: block;
+    }
+
+    /* No admin photo: a plain centered icon on the neutral media background, never a stand-in photo. */
+    .media-placeholder {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: var(--hai-neutral-text-muted);
+    }
+
+    .media-placeholder .icon {
+        width: 32px;
+        height: 32px;
     }
 
     .reward-tile-badge {
@@ -4439,8 +4453,39 @@
         color: var(--hai-neutral-text-muted);
     }
 
-    .reward-tile-body > .voucher-code {
-        align-self: flex-start;
+    /* The Locked state's "X/Y poin" nudge toward unlocking, on the catalog tile and the detail page. */
+    .reward-progress {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 6px;
+    }
+
+    .reward-progress > progress {
+        width: 100%;
+        height: 6px;
+        accent-color: var(--hai-brand-honey);
+    }
+
+    .reward-progress > progress::-webkit-progress-bar {
+        background: var(--hai-neutral-border);
+        border-radius: 999px;
+    }
+
+    .reward-progress > progress::-webkit-progress-value {
+        background: var(--hai-brand-honey);
+        border-radius: 999px;
+    }
+
+    .reward-progress > progress::-moz-progress-bar {
+        background: var(--hai-brand-honey);
+        border-radius: 999px;
+    }
+
+    .reward-progress-label {
+        font-size: 11px;
+        color: var(--hai-neutral-text-muted);
+        font-variant-numeric: tabular-nums;
     }
 
     .reward-tile-action {
@@ -4478,6 +4523,7 @@
     }
 
     .reward-detail-media {
+        position: relative;
         aspect-ratio: 4 / 3;
         border-radius: var(--hai-radius-card);
         overflow: hidden;
@@ -4489,6 +4535,12 @@
         height: 100%;
         object-fit: cover;
         display: block;
+    }
+
+    .reward-detail-media > .status {
+        position: absolute;
+        right: 10px;
+        top: 10px;
     }
 
     .reward-detail-body {
@@ -4567,6 +4619,13 @@
         min-height: 60px;
     }
 
+    .reward-rich-list {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 6px;
+    }
+
     .reward-detail-redeem {
         width: 100%;
     }
@@ -4587,6 +4646,145 @@
         font-size: 13px;
         line-height: 18px;
         color: var(--hai-color-text-secondary);
+    }
+
+    .reward-icon-button {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        min-width: 40px;
+        height: 40px;
+        padding: 0;
+    }
+
+    .reward-icon-button .icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    /* My Vouchers: a horizontal card everywhere - thumb left, info right - full width on its own
+       row, reflowing to two columns only once the GRID ITSELF has the room. A viewport media query
+       was wrong here: .member-shell caps at 480px (--hai-layout-member-max) regardless of the
+       browser window, so "min-width: 520px" judged the viewport and fired on every desktop browser
+       while the real available width stayed under 480px - that's what rendered each card at half
+       width. A container query measures the grid's own box instead. */
+    .voucher-claim-grid {
+        container-type: inline-size;
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+        width: 100%;
+    }
+
+    /* Flat and minimal, per the reference: a photo banner carrying the discount headline, then one
+       plain info block below it - no dashed/perforated ticket styling, no heavy shadow. */
+    .voucher-claim-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: none;
+        border: 1px solid var(--hai-neutral-border);
+        border-radius: var(--hai-radius-card);
+        background: var(--hai-neutral-white);
+        overflow: hidden;
+    }
+
+    .voucher-claim-banner {
+        position: relative;
+        height: 96px;
+        background: var(--hai-role-subtle);
+    }
+
+    .voucher-claim-banner > img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .voucher-claim-platform {
+        position: absolute;
+        right: 10px;
+        top: 10px;
+        z-index: 1;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgb(41 36 33 / 45%);
+        color: var(--hai-neutral-white);
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .voucher-claim-info {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+    }
+
+    .voucher-claim-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .voucher-claim-identity {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .voucher-claim-identity > .reward-tile-title {
+        min-height: auto;
+        -webkit-line-clamp: 1;
+    }
+
+    /* Consistent, same-size icon buttons with real breathing room between them - never touching. */
+    .voucher-claim-head-actions {
+        flex: 0 0 auto;
+        display: flex;
+        gap: 10px;
+    }
+
+    .voucher-claim-info > .voucher-code {
+        width: 100%;
+        box-sizing: border-box;
+        white-space: normal;
+        word-break: break-all;
+    }
+
+    .voucher-claim-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 2px;
+        padding-top: 8px;
+        border-top: 1px solid var(--hai-neutral-border);
+    }
+
+    .voucher-claim-detail {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        min-height: auto;
+        color: var(--hai-brand-terracotta);
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    /* Two columns only once the grid's own box is wide enough for a second card (not the viewport). */
+    @container (min-width: 560px) {
+        .voucher-claim-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
 
     .reward-buy {
