@@ -22,4 +22,9 @@ export default defineConfig({
             ignored: ['**/storage/framework/views/**'],
         },
     },
+    build: {
+        // xlsx-js-style is lazy-loaded on demand (voucher XLSX/CSV import) and is
+        // inherently this size; raise the warning limit past its own chunk size.
+        chunkSizeWarningLimit: 900,
+    },
 });
