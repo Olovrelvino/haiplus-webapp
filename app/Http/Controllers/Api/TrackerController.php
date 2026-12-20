@@ -109,8 +109,7 @@ class TrackerController extends Controller
         ]);
 
         $disk = Storage::disk('local');
-        $key = $disk->putFile('progress-photos', $data['photo']);
-        abort_if($key === false, 503, 'The photo could not be stored.');
+        $key = PrivateMedia::storeProgressPhoto($data['photo'], 'photo')['private_file_key'];
 
         $id = (string) Str::uuid();
 
