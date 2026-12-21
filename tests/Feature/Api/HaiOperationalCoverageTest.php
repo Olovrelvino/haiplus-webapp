@@ -271,6 +271,23 @@ class HaiOperationalCoverageTest extends HaiApiTestCase
             ->assertJsonPath('data.0.rank', 1)->assertJsonPath('data.1.rank', 1);
     }
 
+    public function test_participation_shows_deactivated_kol_account_as_inactive_even_with_active_membership(): void
+    {
+        $member = $this->member();
+        $member->user->forceFill(['status' => 'inactive', 'deactivated_at' => now()])->save();
+        $route = "/api/admin/programs/{$member->program->public_id}/participation";
+
+        $this->actingAs($this->admin())->getJson("$route?status=active")->assertOk()->assertJsonMissing(['id' => $member->public_id]);
+        $this->getJson("$route?status=inactive")->assertOk()->assertJsonPath('data.0.id', $member->public_id)
+            ->assertJsonPath('data.0.status', 'inactive');
+        $this->getJson("$route?member={$member->public_id}")->assertOk()->assertJsonPath('data.0.status', 'inactive');
+
+        $body = $this->getJson("$route/export")->assertOk()->assertDownload('participation.csv')->streamedContent();
+        $csv = array_map(static fn ($line) => str_getcsv($line, escape: ''), preg_split('/\r?\n/', trim($body)));
+        $this->assertSame('Inactive', $csv[1][7]);
+        $this->assertSame('active', $csv[1][8]);
+    }
+
     private function credit(int $membershipId, int $points, string $date = '2026-11-28'): object
     {
         return $this->insert('point_transactions', ['program_member_id' => $membershipId, 'event_type' => 'daily_checkin',

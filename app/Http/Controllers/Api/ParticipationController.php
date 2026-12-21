@@ -141,7 +141,7 @@ class ParticipationController extends Controller
                     $this->csvRow($output, [$member->public_id, ++$number, $row['name'], $this->programDay($row), $progress['checkins']['completed'] ?? '',
                         $percentage === null ? 'Belum tersedia' : str_replace('.', ',', (string) $percentage).'%',
                         $row['last_checkin_at'] ? CarbonImmutable::parse($row['last_checkin_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : 'Belum ada check-in',
-                        $row['status'] === 'active' ? 'Active' : 'Inactive', $row['status'], $row['start_date'], $row['end_date'], $row['checkins'],
+                        $row['status'] === 'active' ? 'Active' : 'Inactive', $row['program_status'], $row['start_date'], $row['end_date'], $row['checkins'],
                         $row['submitted_missions'], $row['approved_missions'], $progress['missions']['total'] ?? '', $row['point_balance'],
                         $row['deleted_at'] ? CarbonImmutable::parse($row['deleted_at'], 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d H:i') : '']);
                 }
@@ -218,14 +218,22 @@ class ParticipationController extends Controller
 
     private const STATUSES = 'invited,approved,active,suspended,completed,rejected,deleted,inactive';
 
-    // "inactive" is every status except active, so the screen only needs Active / Inactive.
+    // "inactive" is every status except active, plus any member whose KOL account itself was
+    // deactivated (User.status/deactivated_at) even while the program membership row is still
+    // 'active' — otherwise reports.js's Active/Inactive badge disagreed with KOL Management.
     private function members(Program $program, array $filters)
     {
+        $deactivatedAccount = fn ($query) => $query->where('status', '!=', 'active')->orWhereNotNull('deactivated_at');
+
         return ProgramMember::query()->forKol()->where('program_id', $program->id)
             ->select(['id', 'public_id', 'user_id', 'program_id', 'status', 'start_date', 'end_date', 'joined_at'])
-            ->with('user:id,name,deleted_at')
+            ->with('user:id,name,deleted_at,status,deactivated_at')
             ->when($filters['q'] ?? null, fn ($query, $name) => $query->whereHas('user', fn ($user) => $user->where('name', 'like', '%'.$name.'%')))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $status === 'inactive' ? $query->where('status', '!=', 'active') : $query->where('status', $status));
+            ->when($filters['status'] ?? null, fn ($query, $status) => $status === 'active'
+                ? $query->where('status', 'active')->whereDoesntHave('user', $deactivatedAccount)
+                : ($status === 'inactive'
+                    ? $query->where(fn ($q) => $q->where('status', '!=', 'active')->orWhereHas('user', $deactivatedAccount))
+                    : $query->where('status', $status)));
     }
 
     private function rows(Program $program, $members): array
@@ -236,20 +244,28 @@ class ParticipationController extends Controller
             ->selectSub(DB::table('daily_checkins')->whereColumn('program_member_id', 'pm.id')
                 ->selectRaw('MAX(checked_in_at)'), 'last_checkin_at')->get()->keyBy('id');
 
-        return $members->mapWithKeys(fn (ProgramMember $member) => [$member->public_id => [
-            'id' => $member->public_id,
-            'name' => $member->user->name,
-            'deleted_at' => $member->user->deleted_at,
-            'status' => $member->status,
-            'start_date' => $member->start_date,
-            'end_date' => $member->end_date,
-            'checkins' => (int) $stats[$member->public_id]->checkins,
-            'submitted_missions' => (int) $stats[$member->public_id]->submitted_missions,
-            'approved_missions' => (int) $stats[$member->public_id]->approved_missions,
-            'point_balance' => (int) $stats[$member->public_id]->point_balance,
-            'last_checkin_at' => $stats[$member->public_id]->last_checkin_at,
-            'progress' => $progress->get($member->public_id),
-        ]])->all();
+        return $members->mapWithKeys(function (ProgramMember $member) use ($stats, $progress) {
+            $accountInactive = $member->user->status !== 'active' || $member->user->deactivated_at !== null;
+
+            return [$member->public_id => [
+                'id' => $member->public_id,
+                'name' => $member->user->name,
+                'deleted_at' => $member->user->deleted_at,
+                // Overridden to 'inactive' when the KOL account is deactivated, even if the program
+                // membership row is still 'active' (see members()). 'deleted' stays as-is: it already
+                // implies inactive and programDay() keys off it specifically.
+                'status' => $member->status === 'deleted' ? 'deleted' : ($accountInactive ? 'inactive' : $member->status),
+                'program_status' => $member->status,
+                'start_date' => $member->start_date,
+                'end_date' => $member->end_date,
+                'checkins' => (int) $stats[$member->public_id]->checkins,
+                'submitted_missions' => (int) $stats[$member->public_id]->submitted_missions,
+                'approved_missions' => (int) $stats[$member->public_id]->approved_missions,
+                'point_balance' => (int) $stats[$member->public_id]->point_balance,
+                'last_checkin_at' => $stats[$member->public_id]->last_checkin_at,
+                'progress' => $progress->get($member->public_id),
+            ]];
+        })->all();
     }
 
     private function programDay(array $row): string
