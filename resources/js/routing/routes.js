@@ -17,10 +17,10 @@ export const memberNotificationRoute = { path: '/member/notifications', title: '
 export const memberLeaderboardRoute = { path: '/member/leaderboard', title: 'Leaderboard', icon: 'trophy', role: 'member' };
 
 export const adminRoutes = [
-    { path: '/admin/dashboard', title: 'Dashboard', icon: 'rows', role: 'operational_admin' },
+    { path: '/admin/dashboard', title: 'Dashboard', icon: 'squares-2x2', role: 'operational_admin' },
     { path: '/admin/members', title: 'KOL Management', icon: 'people', role: 'operational_admin' },
     { path: '/admin/missions', title: 'Missions', icon: 'missions', role: 'operational_admin' },
-    { path: '/admin/submissions', title: 'Submission Review', icon: 'rows', role: 'operational_admin' },
+    { path: '/admin/submissions', title: 'Submission Review', icon: 'clipboard-document-list', role: 'operational_admin' },
     { path: '/admin/points', title: 'Points & Leaderboard', icon: 'wallet', role: 'operational_admin' },
     { path: '/admin/points', view: 'rewards', title: 'Rewards & Vouchers', icon: 'rewards', role: 'operational_admin' },
     { path: '/admin/reports', title: 'Reports', icon: 'chart-no-axes-combined', role: 'operational_admin' },
